@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: Commit A (baseline)
+**Last updated**: Commit E (1a91f84 + cleanup)
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -28,14 +28,14 @@
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P1-1 | Placeholder scaffold (config, interfaces, factory, adapters) | [x] | 1a197b2 | `src/app/` |
-| P1-2 | Domain models + repository interface + in-memory dev store | [x] | Commit B | `models.py`, `repository.py`, `memory_repository.py` |
-| P1-3 | Availability engine (slots, scoring, top-3) | [x] | Commit B | `availability.py`, bilingual labels, blackouts |
-| P1-4 | Booking service (atomic commit, idempotency, change trail) | [x] | Commit B | `booking.py`, book/reschedule/cancel/history |
-| P1-5 | Session store abstraction + compact history cap | [x] | Commit B | `session.py`, last-2-turns cap, token budget |
-| P1-6 | Deterministic slot parser & state machine | [x] | Commit B | Hinglish fixes from test failures |
-| P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | Commit D | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
+| P1-2 | Domain models + repository interface + in-memory dev store | [x] | 12d7e59 | `models.py`, `repository.py`, `memory_repository.py` |
+| P1-3 | Availability engine (slots, scoring, top-3) | [x] | 12d7e59 | `availability.py`, bilingual labels, blackouts |
+| P1-4 | Booking service (atomic commit, idempotency, change trail) | [x] | 12d7e59 | `booking.py`, book/reschedule/cancel/history |
+| P1-5 | Session store abstraction + compact history cap | [x] | 12d7e59 | `session.py`, last-2-turns cap, token budget |
+| P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
+| P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | Commit D | 25 tests passing (domain + API + orchestrator) |
+| P1-9 | Unit + API test suite | [x] | 1a91f84 | 25 tests passing (domain + API + orchestrator) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -77,4 +77,12 @@
 | 1a197b2 | docs: vendor-agnostic placeholders, secret safety, admin/history design and scaffold |
 | 12d7e59 | feat(core): domain models, availability, booking service, session store and 14 tests |
 | 48f98d5 | feat(api): REST endpoints for availability, bookings, history, admin overview and API tests |
-| Commit D | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn, tests |
+| 1a91f84 | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn endpoint and 25 tests |
+| Commit E | chore: pytest config, local dev instructions, tracker hash finalization |
+
+## Next actions
+1. Choose your registered platforms (doc 11 worksheet) → fill `.env` locally (gitignored).
+2. Implement real adapters in `src/app/providers/` and add them to the factory registries.
+3. Replace `InMemoryRepository` with Postgres and `InMemorySessionStore` with Redis.
+4. Wire telephony webhook signature validation + WebSocket media stream.
+5. Build the React admin dashboard (panels in `docs/10 §10.4`).

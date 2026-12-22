@@ -72,6 +72,17 @@ Required before any deployment: create `.env` locally from a safe template (`.en
 - The admin dashboard shows aggregated token **usage/cost**, never the secret itself.
 - Rotate any token that was ever pasted into a doc, ticket, or chat. `.gitignore` cannot undo an exposure.
 
+## Local development (placeholders only)
+
+```bash
+python -m pytest -q                          # 25 tests, no external APIs needed
+python -m uvicorn src.app.main:app --reload  # http://127.0.0.1:8000/docs
+```
+
+The app boots with a seeded demo clinic (`t_demo`, Dr Sharma & Dr Patel) using an
+in-memory repository. Try `GET /v1/availability`, `POST /v1/turn`, `POST /v1/appointments`,
+`GET /v1/history`, and `GET /v1/analytics/overview`. Progress is tracked in [TRACKER.md](TRACKER.md).
+
 ## Provider-agnostic by design
 
 No LLM, telephony, ASR, TTS, or SMS vendor is hardcoded. Select providers in `.env`
