@@ -6,17 +6,25 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 
 from ..core.availability import get_slots
 from ..core.booking import BookingService
 from ..core.errors import NotFoundError
 from ..core.memory_repository import InMemoryRepository
 from ..core.models import CallRecord
+from ..core.orchestrator import TurnOrchestrator
 from ..core.session import InMemorySessionStore
-from .deps import get_booking, get_repo, get_sessions
+from .deps import get_booking, get_orchestrator, get_repo, get_sessions
 from .schemas import BookingCreate, CallCreate, CancelRequest, RescheduleRequest
 
 router = APIRouter(prefix="/v1", tags=["ClinicAI"])
+
+
+class TurnRequest(BaseModel):
+    call_id: str
+    transcript: str = ""
+    from_number: str = ""
 
 
 def _tenant_or_404(repo: InMemoryRepository, tenant_id: str):
@@ -24,6 +32,15 @@ def _tenant_or_404(repo: InMemoryRepository, tenant_id: str):
     if not t:
         raise NotFoundError("Tenant not found")
     return t
+
+
+# ---- Conversation turn (telephony-agnostic; LLM adapter is placeholder) ----
+@router.post("/turn")
+async def conversation_turn(body: TurnRequest, orch: TurnOrchestrator = Depends(get_orchestrator)):
+    result = await orch.handle(body.call_id, body.transcript, body.from_number)
+    return {"reply": result.reply, "state": result.state.value, "lang": result.lang,
+            "llm_called": result.llm_called, "tokens_used": result.tokens_used,
+            "handoff": result.handoff, "booking": result.booking}
 
 
 # ---- Admin: tenants & config ----

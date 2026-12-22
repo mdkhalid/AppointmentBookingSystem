@@ -33,9 +33,9 @@
 | P1-4 | Booking service (atomic commit, idempotency, change trail) | [x] | Commit B | `booking.py`, book/reschedule/cancel/history |
 | P1-5 | Session store abstraction + compact history cap | [x] | Commit B | `session.py`, last-2-turns cap, token budget |
 | P1-6 | Deterministic slot parser & state machine | [x] | Commit B | Hinglish fixes from test failures |
-| P1-7 | Turn orchestrator (deterministic routing + token budget) | [ ] | — | LLM remains placeholder |
-| P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | Commit C | `api/routes.py`, schemas, deps, 20 endpoints |
-| P1-9 | Unit + API test suite | [x] | Commit C | 20 tests passing (14 domain + 6 API) |
+| P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | Commit D | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
+| P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
+| P1-9 | Unit + API test suite | [x] | Commit D | 25 tests passing (domain + API + orchestrator) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -76,4 +76,5 @@
 | d69b25a | Initial Commit — docs 01–10, `.gitignore`, `.env.example`, `README.md` |
 | 1a197b2 | docs: vendor-agnostic placeholders, secret safety, admin/history design and scaffold |
 | 12d7e59 | feat(core): domain models, availability, booking service, session store and 14 tests |
-| Commit C | feat(api): REST endpoints for availability, bookings, history, analytics + API tests |
+| 48f98d5 | feat(api): REST endpoints for availability, bookings, history, admin overview and API tests |
+| Commit D | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn, tests |

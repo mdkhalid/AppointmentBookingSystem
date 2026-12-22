@@ -104,6 +104,17 @@ def test_patient_endpoints_and_analytics():
     assert overview.json()["total_calls"] >= 1
 
 
+def test_turn_endpoint_greeting_and_emergency_are_token_free():
+    r = client.post("/v1/turn", json={"call_id": "ca_http_1", "transcript": ""})
+    assert r.status_code == 200
+    assert r.json()["llm_called"] is False
+    assert ("नमस्ते" in r.json()["reply"] or "Hello" in r.json()["reply"])
+
+    r = client.post("/v1/turn", json={"call_id": "ca_http_1", "transcript": "emergency"})
+    assert r.status_code == 200
+    assert r.json()["handoff"] is True and r.json()["llm_called"] is False
+
+
 def test_unknown_tenant_returns_404():
     r = client.get("/v1/availability", params={"tenant_id": "missing"})
     assert r.status_code == 404

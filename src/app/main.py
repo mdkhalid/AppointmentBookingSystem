@@ -67,7 +67,8 @@ async def call_stream(websocket: WebSocket, call_id: str):
             session.add_turn("u", transcript)
             # PLACEHOLDER: Redis persistence via SessionStore
             result = await llm.extract_turn(
-                SYSTEM_PROMPT_PLACEHOLDER.format(agent_name="Sahayika", clinic_name="Clinic", lang=session.lang),
+                SYSTEM_PROMPT_PLACEHOLDER.replace("{agent_name}", "Sahayika")
+                .replace("{clinic_name}", "Clinic").replace("{lang}", session.lang),
                 session.compact_context(), transcript,
             )
             session.add_turn("a", result["reply"])
