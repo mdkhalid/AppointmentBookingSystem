@@ -222,6 +222,25 @@ class PostgresRepository:
             call.created_at = row["created_at"]
             return call
 
+    def get_call(self, call_id: str) -> Optional[CallRecord]:
+        with self._conn() as cur:
+            cur.execute("SELECT * FROM calls WHERE id = %s", (call_id,))
+            row = cur.fetchone()
+            return self._call_row(row) if row else None
+
+    @staticmethod
+    def _call_row(r) -> CallRecord:
+        return CallRecord(id=r["id"], tenant_id=str(r["tenant_id"]), direction=r["direction"],
+                          from_number=r["from_number"] or "",
+                          patient_id=str(r["patient_id"]) if r["patient_id"] else None,
+                          language=r["language"], intent=r["intent"] or "",
+                          outcome=r["outcome"] or "", turns=r["turns"],
+                          tokens_in=r["tokens_in"], tokens_out=r["tokens_out"],
+                          cost_inr=float(r["cost_inr"]), duration_s=r["duration_s"],
+                          summary=r["summary"] or "", recording_url=r["recording_url"] or "",
+                          consent_at=r["consent_at"], consent_declined=r["consent_declined"],
+                          created_at=r["created_at"])
+
     def list_calls(self, tenant_id: str, patient_id: Optional[str] = None,
                    limit: int = 50, cursor: Optional[str] = None) -> list[CallRecord]:
         sql = "SELECT * FROM calls WHERE tenant_id = %s"
@@ -236,16 +255,7 @@ class PostgresRepository:
         params.append(limit)
         with self._conn(tenant_id) as cur:
             cur.execute(sql, params)
-            return [CallRecord(id=r["id"], tenant_id=str(r["tenant_id"]), direction=r["direction"],
-                               from_number=r["from_number"] or "",
-                               patient_id=str(r["patient_id"]) if r["patient_id"] else None,
-                               language=r["language"], intent=r["intent"] or "",
-                               outcome=r["outcome"] or "", turns=r["turns"],
-                               tokens_in=r["tokens_in"], tokens_out=r["tokens_out"],
-                               cost_inr=float(r["cost_inr"]), duration_s=r["duration_s"],
-                               summary=r["summary"] or "", recording_url=r["recording_url"] or "",
-                               consent_at=r["consent_at"], consent_declined=r["consent_declined"],
-                               created_at=r["created_at"]) for r in cur.fetchall()]
+            return [self._call_row(r) for r in cur.fetchall()]
 
     # ---- Idempotency ----
     def get_idempotency(self, key: str) -> Optional[dict]:

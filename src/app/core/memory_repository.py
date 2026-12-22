@@ -151,6 +151,10 @@ class InMemoryRepository:
             self.calls[call.id] = call
             return call
 
+    def get_call(self, call_id: str) -> Optional[CallRecord]:
+        with self._lock:
+            return self.calls.get(call_id)
+
     def list_calls(self, tenant_id: str, patient_id: Optional[str] = None,
                    limit: int = 50, cursor: Optional[str] = None) -> list[CallRecord]:
         with self._lock:

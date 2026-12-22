@@ -27,6 +27,11 @@ class TurnRequest(BaseModel):
     from_number: str = ""
 
 
+class HandoffRequest(BaseModel):
+    reason: str = "explicit"
+    summary: str = ""
+
+
 def _tenant_or_404(repo: Repository, tenant_id: str):
     t = repo.get_tenant(tenant_id)
     if not t:
@@ -175,6 +180,21 @@ def create_call(body: CallCreate, repo: Repository = Depends(get_repo)):
     call = repo.add_call(call)
     return {"id": call.id, "tenant_id": call.tenant_id, "patient_id": call.patient_id,
             "language": call.language, "outcome": call.outcome, "created_at": call.created_at.isoformat()}
+
+
+@router.post("/calls/{call_id}/handoff")
+def request_handoff(call_id: str, body: HandoffRequest,
+                    repo: Repository = Depends(get_repo)):
+    call = repo.get_call(call_id)
+    if not call:
+        raise NotFoundError("Call not found")
+    call.outcome = "handoff"
+    call.intent = call.intent or body.reason
+    call.summary = body.summary
+    repo.add_call(call)
+    return {"call_id": call.id, "tenant_id": call.tenant_id,
+            "outcome": "handoff", "reason": body.reason,
+            "summary": call.summary, "fallback_number": repo.get_tenant(call.tenant_id).fallback_number}
 
 
 @router.get("/calls")

@@ -56,13 +56,17 @@ class Settings:
     database_url: str = _env("DATABASE_URL", "postgres://user:password@localhost:5432/clinica")
     redis_url: str = _env("REDIS_URL", "redis://localhost:6379/0")
 
+    # ---- Webhook / public URL ----
+    webhook_signing_secret: str = _env("WEBHOOK_SIGNING_SECRET")
+    public_base_url: str = _env("PUBLIC_BASE_URL", "https://example.invalid")
+
     def missing(self) -> list[str]:
         """Return unset secret FIELD NAMES (never values) for startup checks."""
         sensitive = [
             "llm_api_key", "twilio_auth_token", "exotel_api_token",
             "deepgram_api_key", "sarvam_api_key", "elevenlabs_api_key",
             "google_tts_api_key", "azure_speech_key", "sms_auth_token",
-            "whatsapp_access_token",
+            "whatsapp_access_token", "webhook_signing_secret",
         ]
         return [k for k in sensitive if not getattr(self, k)]
 

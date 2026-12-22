@@ -3,12 +3,17 @@
 Run locally:  uvicorn src.app.main:app --reload
 Expose /ws/call/{call_id} over HTTPS (ngrok / tunnel) for Twilio/Exotel media.
 """
-from fastapi import FastAPI, WebSocket, Request
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException, WebSocket, Request
 from fastapi.responses import JSONResponse
 
+from .api.deps import get_repo
 from .api.routes import router as api_router
 from .config import settings
 from .core.errors import DomainError
+from .core.models import CallRecord
+from .core.security import verify_hmac_signature
 from .core.session import SessionState
 from .core.state_machine import State, detect_language, is_emergency, is_handoff_request
 from .core.slot_parser import extract_slots
@@ -23,6 +28,8 @@ app.include_router(api_router)
 async def domain_error_handler(request: Request, exc: DomainError):
     return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
+
+repo = get_repo()
 
 # Instantiate whichever providers are selected in .env — no vendor hardcoded here.
 telephony = get_telephony()
@@ -39,12 +46,31 @@ async def health():
 
 @app.post("/webhook/incoming")
 async def incoming_call(request: Request):
-    """PLACEHOLDER: validate provider signature, map 'to' -> tenant, save call record."""
+    """Verify HMAC signature, map 'To' -> tenant, create call record, answer."""
+    raw = await request.body()
+    signature = request.headers.get("X-Signature") or request.headers.get("X-Twilio-Signature", "")
+    verified = False
+    if settings.webhook_signing_secret:
+        if not verify_hmac_signature(raw, signature, settings.webhook_signing_secret):
+            raise HTTPException(401, "Invalid webhook signature")
+        verified = True
+
     form = await request.form()
-    call_sid = form.get("CallSid", "placeholder_sid")
+    call_sid = form.get("CallSid") or f"ca_{datetime.now(timezone.utc).timestamp():.0f}"
     caller_phone = form.get("From", "")
+    to_number = form.get("To", "")
+    tenant = repo.get_tenant_by_number(to_number) if to_number else None
+    if not tenant:
+        raise HTTPException(404, "Unknown clinic number")
+
+    patient = repo.get_or_create_patient(tenant.id, caller_phone) if caller_phone else None
+    repo.add_call(CallRecord(id=call_sid, tenant_id=tenant.id, direction="inbound",
+                             from_number=caller_phone, patient_id=patient.id if patient else None,
+                             language="hi"))
     await telephony.answer(call_sid)
-    return {"call_sid": call_sid, "caller_phone": caller_phone, "next": "open_ws_stream"}
+    return {"call_sid": call_sid, "tenant_id": tenant.id, "caller_phone": caller_phone,
+            "signature_verified": verified,
+            "ws_url": f"{settings.public_base_url}/ws/call/{call_sid}"}
 
 
 @app.websocket("/ws/call/{call_id}")

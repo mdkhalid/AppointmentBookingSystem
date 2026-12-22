@@ -35,12 +35,12 @@
 | P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | Commit F | 29 tests passing (domain + API + orchestrator + persistence) |
+| P1-9 | Unit + API test suite | [x] | Commit G | 33 tests passing (domain + API + orchestrator + persistence + security) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
-| P1-10 | Telephony webhook + WebSocket audio | [ ] | — | Placeholder in `providers/telephony.py` |
+| P1-10 | Telephony webhook + WebSocket audio | [~] | Commit G | HMAC verification, tenant lookup, call record & handoff wired; audio stream remains placeholder |
 | P1-11 | ASR streaming + VAD | [ ] | — | Placeholder in `providers/asr.py` |
 | P1-12 | LLM adapter + JSON schema validation | [ ] | — | Placeholder in `providers/llm.py` |
 | P1-13 | TTS streaming | [ ] | — | Placeholder in `providers/tts.py` |
@@ -79,7 +79,8 @@
 | 48f98d5 | feat(api): REST endpoints for availability, bookings, history, admin overview and API tests |
 | 1a91f84 | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn endpoint and 25 tests |
 | a4af07c | chore: pytest config, local dev instructions and finalized tracker |
-| Commit F | feat(persistence): Postgres repository, schema.sql, Redis session store, backend selection, 4 tests |
+| 1b142a8 | feat(persistence): Postgres repository, schema.sql, Redis session store, backend selection and 4 tests |
+| Commit G | feat(webhook): HMAC signature verification, tenant mapping, call record and handoff endpoint |
 
 ## Next actions
 1. Choose your registered platforms (doc 11 worksheet) → fill `.env` locally (gitignored).
