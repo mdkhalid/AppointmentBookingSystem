@@ -8,9 +8,9 @@ WEEKDAYS = {
     "बुधवार": 2, "wednesday": 2, "गुरुवार": 3, "thursday": 3,
     "शुक्रवार": 4, "friday": 4, "शनिवार": 5, "saturday": 5, "रविवार": 6, "sunday": 6,
 }
-EVENING = {"शाम": 12, "evening": 12, "pm": 12}
+EVENING = {"शाम": 12, "evening": 12, "pm": 12, "sham": 12, "shaam": 12, "साँझ": 12}
 TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(बजे|baje|pm|am|o'clock)?\b", re.I)
-PHONE_RE = re.compile(r"(?:\+91[\s-]?)?[6-9]\d{9}")
+PHONE_RE = re.compile(r"(?:\+91[\s-]?)?[6-9](?:\d[\s-]?){9}")
 
 
 def parse_date(text: str, today: date | None = None) -> str | None:

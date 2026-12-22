@@ -21,21 +21,21 @@
 | P0-5 | LLD | [x] | d69b25a | `docs/05-lld.md` |
 | P0-6 | Token optimization, bilingual, scale/cost, ADRs | [x] | d69b25a | `docs/06`–`09` |
 | P0-7 | Admin dashboard & user history design | [x] | d69b25a | `docs/10-admin-dashboard-and-history.md` |
-| P0-8 | Vendor-agnostic provider setup guide | [x] | Commit A | `docs/11-provider-setup.md` |
-| P0-9 | Secret/token ignore rules & dev-agent folder exclusions | [x] | Commit A | `.gitignore`, `.env.example`, `README.md` |
+| P0-8 | Vendor-agnostic provider setup guide | [x] | 1a197b2 | `docs/11-provider-setup.md` |
+| P0-9 | Secret/token ignore rules & dev-agent folder exclusions | [x] | 1a197b2 | `.gitignore`, `.env.example`, `README.md` |
 
 ## Phase 1 — Core domain (no external providers)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
-| P1-1 | Placeholder scaffold (config, interfaces, factory, adapters) | [x] | Commit A | `src/app/` |
-| P1-2 | Domain models + repository interface + in-memory dev store | [ ] | — | Doctors, hours, blackouts, appointments, calls, patients, events |
-| P1-3 | Availability engine (slots, scoring, top-3) | [ ] | — | Clinic timezone, slot duration |
-| P1-4 | Booking service (atomic commit, idempotency, change trail) | [ ] | — | Prevents double-booking |
-| P1-5 | Session store abstraction + compact history cap | [ ] | — | In-memory placeholder; Redis interface |
-| P1-6 | Deterministic slot parser & state machine | [~] | Commit A | Basic version exists; expand + tests |
+| P1-1 | Placeholder scaffold (config, interfaces, factory, adapters) | [x] | 1a197b2 | `src/app/` |
+| P1-2 | Domain models + repository interface + in-memory dev store | [x] | Commit B | `models.py`, `repository.py`, `memory_repository.py` |
+| P1-3 | Availability engine (slots, scoring, top-3) | [x] | Commit B | `availability.py`, bilingual labels, blackouts |
+| P1-4 | Booking service (atomic commit, idempotency, change trail) | [x] | Commit B | `booking.py`, book/reschedule/cancel/history |
+| P1-5 | Session store abstraction + compact history cap | [x] | Commit B | `session.py`, last-2-turns cap, token budget |
+| P1-6 | Deterministic slot parser & state machine | [x] | Commit B | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [ ] | — | LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [ ] | — | Local dev store |
-| P1-9 | Unit + API test suite | [ ] | — | pytest |
+| P1-9 | Unit + API test suite | [~] | Commit B | 14 domain tests passing; API tests next |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -74,4 +74,5 @@
 | Commit | Message |
 |--------|---------|
 | d69b25a | Initial Commit — docs 01–10, `.gitignore`, `.env.example`, `README.md` |
-| Commit A | finalize vendor-agnostic docs, secret safety, placeholder scaffold, tracker |
+| 1a197b2 | docs: vendor-agnostic placeholders, secret safety, admin/history design and scaffold |
+| Commit B | feat(core): domain models, availability, booking service, session store, tests |

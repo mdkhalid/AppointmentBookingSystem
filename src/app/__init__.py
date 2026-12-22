@@ -1,0 +1,1 @@
+"""ClinicAI voice agent scaffold."""
