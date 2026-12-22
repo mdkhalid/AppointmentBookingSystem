@@ -1,0 +1,256 @@
+# ============================================================
+# ClinicAI — .gitignore
+# Anything listed here is NOT pushed to the remote repository.
+# NOTE: .gitignore only affects UNTRACKED files. If a file was
+# already committed, remove it from the index first:
+#   git rm --cached <file>
+# Then commit the .gitignore change.
+# ============================================================
+
+# ------------------------------------------------------------
+# 1. SENSITIVE / PRIVATE  (highest priority — do not remove)
+# ------------------------------------------------------------
+
+# Environment variables & secrets
+.env
+.env.*
+*.env
+!.env.example
+!.env.sample
+.envrc
+
+# Credentials, keys, tokens, passwords (any directory)
+*credentials*
+*secret*
+*password*
+*passwd*
+*apikey*
+*api_key*
+*access_token*
+*refresh_token*
+*private_key*
+*client_secret*
+
+# Auth / access tokens (precise patterns — do NOT use a bare *token*:
+# it would accidentally ignore docs/06-token-optimization.md)
+token
+token.*
+token-*
+*.token
+*.tokens
+*_token*
+*tokens*
+*token*.env
+*token*.json
+*token*.txt
+*token*.yaml
+*token*.yml
+*token*.key
+.token/
+.tokens/
+oauth*.json
+oauth*.env
+bearer*
+jwt*
+*.jwt
+session*.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.asc
+*.gpg
+*.pgp
+*.sig
+*.jks
+*.keystore
+
+# Cloud / CLI auth profiles
+.aws/
+.azure/
+.gcloud/
+.kube/
+kubeconfig
+*.kubeconfig
+.npmrc
+.pypirc
+.htpasswd
+.netrc
+.docker/config.json
+
+# Service accounts & infra secrets
+*service-account*.json
+firebase-adminsdk*.json
+*-adminsdk*.json
+terraform.tfstate
+terraform.tfstate.backup
+*.tfvars
+!*.tfvars.example
+secrets.yaml
+secrets.yml
+secret*.yaml
+secret*.yml
+values-secret*.yaml
+
+# Local-only docs (contracts, pricing, patient data, internal notes)
+docs/private/
+private/
+**/_private/
+**/*.confidential.*
+**/*.confidential
+**/*-confidential*
+**/*_internal*
+**/*internal-only*
+**/*.draft-sensitive.*
+
+# Call recordings & exported patient data (PII)
+recordings/
+**/recordings/
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.m4a
+*.mp4
+*.webm
+*.csv
+*.xlsx
+*.xls
+*.parquet
+**/*patients*.json
+**/*patient-data*
+**/*export*.json
+
+# Database dumps / backups
+*.dump
+*.bak
+*.sql.gz
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+**/*dump*.sql
+**/*backup*.sql
+**/*backup*.json
+
+# ------------------------------------------------------------
+# 2. Python (FastAPI orchestrator, workers)
+# ------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+virtualenv/
+
+# Test / coverage / tooling
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+*.cover
+
+# ------------------------------------------------------------
+# 3. Node / React (admin dashboard)
+# ------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm/
+dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+.vite/
+coverage/
+*.local
+
+# ------------------------------------------------------------
+# 4. Logs, runtime & caches
+# ------------------------------------------------------------
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+*.pid
+*.seed
+*.pid.lock
+.cache/
+.parcel-cache/
+.temp/
+tmp/
+temp/
+
+# ------------------------------------------------------------
+# 5. Containers / orchestration local state
+# ------------------------------------------------------------
+.dockerignore.local
+compose.override.yml
+docker-compose.override.yml
+*.local.yaml
+*.local.yml
+
+# ------------------------------------------------------------
+# 6. IDE / OS (Windows first, plus macOS/Linux)
+# ------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+Thumbs.db
+Desktop.ini
+.DS_Store
+.AppleDouble
+.LSOverride
+ehthumbs.db
+
+# ------------------------------------------------------------
+# 7. Tooling / agent artifacts
+# ------------------------------------------------------------
+.opencode/
+*.session
+*.trace
+.langfuse/
+langfuse_export/
+
+# ------------------------------------------------------------
+# 8. Keep these tracked (negations)
+# ------------------------------------------------------------
+!.gitignore
+!.env.example
+!.env.sample
+!README.md
+!docs/README.md
