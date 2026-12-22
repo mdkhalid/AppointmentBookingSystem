@@ -238,13 +238,86 @@ Desktop.ini
 ehthumbs.db
 
 # ------------------------------------------------------------
-# 7. Tooling / agent artifacts
+# 7. AI DEV AGENT FOLDERS & LOCAL STATE (never commit)
+# Covers local configs, sessions, memory, MCP tokens, plugins.
+# Root-only patterns for generic names so real app code like
+# src/agents/ is not affected.
 # ------------------------------------------------------------
 .opencode/
+.opencode*
+.claude/
+.claude*
+.cursor/
+.cursor*
+.windsurf/
+.codeium/
+.cline/
+.roo/
+.aider*
+.continue/
+.copilot/
+.gemini/
+.qwen/
+.kilocode/
+.trae/
+.zed/
+.ai/
+.ai-agent/
+.ai-agents/
+.mcp/
+.mcp.json
+.mcp.jsonc
+/agent/
+/agents/
+/.agent/
+/.agents/
+/ai-agent/
+/ai-agents/
+/agent-sessions/
+/agent-workspaces/
 *.session
+*.sessions
 *.trace
+*.traces
+.agent-memory/
+.agent-state/
 .langfuse/
 langfuse_export/
+*.code-workspace
+
+# CLI / command-code agents (CommandCode, Claude Code CLI, Codex, etc.)
+.commandcode/
+.command-code/
+commandcode/
+command-code/
+.codex/
+.codex*
+.claude-code/
+.claude-code*
+.ai-cli/
+.terminal-agent/
+.shell-agent/
+.commands/
+.command/
+/commands/
+/command/
+*.command
+*.commands
+.commandhistory
+.command_history
+.command-history
+
+# Local shell / command history (may contain tokens in pasted commands)
+.bash_history
+.zsh_history
+.sh_history
+.ps_history
+.powershell_history
+.pshistory
+.console_history
+.repl_history
+.history/
+*.history
 
 # ------------------------------------------------------------
 # 8. Keep these tracked (negations)

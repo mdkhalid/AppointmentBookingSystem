@@ -14,7 +14,7 @@
 |-----------|-----------|--------|
 | Concurrent calls | WebSocket connections | Stateless pods behind ingress; sticky not required (session in Redis) |
 | ASR/TTS throughput | Provider rate limits | Multiple providers w/ fallback; negotiate throughput; own inference pool at scale |
-| LLM throughput | RPM/TPM limits | Flash model, caching, token caps, provider failover, request queue |
+| LLM throughput | RPM/TPM limits | Chosen fast/cheap model, caching, token caps, provider failover, request queue |
 | DB writes | Slot booking contention | Unique index + row lock; read replicas for availability reads |
 | Event backlog | Worker lag | Autoscale workers on queue depth; partition topics by tenant |
 | Redis | Hot keys | Cluster; per-tenant key prefix; TTL; connection pooling |

@@ -55,7 +55,7 @@
 ### FR-1 Call lifecycle
 | ID | Requirement | Priority |
 |----|-------------|----------|
-| FR-1.1 | Accept inbound calls on a clinic Twilio/Exotel number | P0 |
+| FR-1.1 | Accept inbound calls on a clinic number via a configurable telephony provider | P0 |
 | FR-1.2 | Detect or ask preferred language within first 2 turns | P0 |
 | FR-1.3 | Greet with clinic name + agent name in selected language | P0 |
 | FR-1.4 | Detect caller intent from free speech (book / reschedule / cancel / FAQ / human) | P0 |
@@ -172,7 +172,8 @@ AND both old and new times appear in the patient's history
 
 ## 2.7 Dependencies
 
-- Telephony provider with Hindi ASR/TTS (Twilio + Google / Exotel / Sarvam AI)
-- Clinic's calendar / availability source (DB or Google Calendar sync)
-- SMS/WhatsApp provider (Twilio / Meta WhatsApp Business API)
-- LLM provider with structured output + low latency (Gemini Flash / GPT-4o-mini)
+- A telephony provider with WebSocket audio + Hindi ASR/TTS (vendor of your choice)
+- Clinic's calendar / availability source (DB or external calendar sync)
+- An SMS/WhatsApp provider (vendor of your choice)
+- Any LLM you have access to that supports structured JSON output and low latency
+- All names in the docs are examples/placeholders — see `.env.example` and `src/app/providers/factory.py`

@@ -1,0 +1,77 @@
+# Development Tracker — ClinicAI
+
+> Updated with every commit. Placeholders remain intact; external providers are wired only after development.
+
+**Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
+**Branch**: `main`
+**Last updated**: Commit A (baseline)
+
+## Status legend
+`[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
+
+---
+
+## Phase 0 — Discovery & Design
+| ID | Task | Status | Commit | Notes |
+|----|------|--------|--------|-------|
+| P0-1 | Idea & vision doc | [x] | d69b25a | `docs/01-idea-vision.md` |
+| P0-2 | PRD & acceptance criteria | [x] | d69b25a | `docs/02-prd.md` |
+| P0-3 | Phase-wise roadmap | [x] | d69b25a | `docs/03-phase-wise-roadmap.md` |
+| P0-4 | HLD | [x] | d69b25a | `docs/04-hld.md` |
+| P0-5 | LLD | [x] | d69b25a | `docs/05-lld.md` |
+| P0-6 | Token optimization, bilingual, scale/cost, ADRs | [x] | d69b25a | `docs/06`–`09` |
+| P0-7 | Admin dashboard & user history design | [x] | d69b25a | `docs/10-admin-dashboard-and-history.md` |
+| P0-8 | Vendor-agnostic provider setup guide | [x] | Commit A | `docs/11-provider-setup.md` |
+| P0-9 | Secret/token ignore rules & dev-agent folder exclusions | [x] | Commit A | `.gitignore`, `.env.example`, `README.md` |
+
+## Phase 1 — Core domain (no external providers)
+| ID | Task | Status | Commit | Notes |
+|----|------|--------|--------|-------|
+| P1-1 | Placeholder scaffold (config, interfaces, factory, adapters) | [x] | Commit A | `src/app/` |
+| P1-2 | Domain models + repository interface + in-memory dev store | [ ] | — | Doctors, hours, blackouts, appointments, calls, patients, events |
+| P1-3 | Availability engine (slots, scoring, top-3) | [ ] | — | Clinic timezone, slot duration |
+| P1-4 | Booking service (atomic commit, idempotency, change trail) | [ ] | — | Prevents double-booking |
+| P1-5 | Session store abstraction + compact history cap | [ ] | — | In-memory placeholder; Redis interface |
+| P1-6 | Deterministic slot parser & state machine | [~] | Commit A | Basic version exists; expand + tests |
+| P1-7 | Turn orchestrator (deterministic routing + token budget) | [ ] | — | LLM remains placeholder |
+| P1-8 | FastAPI routers: appointments, availability, history, admin | [ ] | — | Local dev store |
+| P1-9 | Unit + API test suite | [ ] | — | pytest |
+
+## Phase 1 — Provider integration (pending your platforms)
+| ID | Task | Status | Commit | Notes |
+|----|------|--------|--------|-------|
+| P1-10 | Telephony webhook + WebSocket audio | [ ] | — | Placeholder in `providers/telephony.py` |
+| P1-11 | ASR streaming + VAD | [ ] | — | Placeholder in `providers/asr.py` |
+| P1-12 | LLM adapter + JSON schema validation | [ ] | — | Placeholder in `providers/llm.py` |
+| P1-13 | TTS streaming | [ ] | — | Placeholder in `providers/tts.py` |
+| P1-14 | SMS/WhatsApp confirmations | [ ] | — | Placeholder in `providers/messaging.py` |
+| P1-15 | Postgres + Redis persistence | [ ] | — | Schema in `docs/05-lld.md` |
+
+## Phase 2 — Multi-tenant, history & admin UI
+| ID | Task | Status | Commit | Notes |
+|----|------|--------|--------|-------|
+| P2-1 | Tenant isolation + auth | [ ] | — | |
+| P2-2 | Reschedule / cancel APIs + voice flow | [ ] | — | |
+| P2-3 | Patient call history + appointment history + events | [ ] | — | API design in `docs/10` |
+| P2-4 | Admin dashboard web UI (React/TS) | [ ] | — | Panels in `docs/10 §10.4` |
+
+## Phase 3 — Proactive & Insights
+| ID | Task | Status | Commit | Notes |
+|----|------|--------|--------|-------|
+| P3-1 | Outbound reminders & confirmation IVR | [ ] | — | |
+| P3-2 | Analytics dashboard & patient portal | [ ] | — | |
+
+## Provider placeholder status
+| Capability | Selector | Adapter | Status |
+|------------|----------|---------|--------|
+| Telephony | `TELEPHONY_PROVIDER` | `placeholder_twilio` / `placeholder_exotel` | Placeholder |
+| ASR | `ASR_PROVIDER` | `placeholder_deepgram` | Placeholder |
+| LLM | `LLM_PROVIDER` | `placeholder_generic` | Placeholder |
+| TTS | `TTS_PROVIDER` | `placeholder_sarvam` | Placeholder |
+| SMS/WhatsApp | `MESSAGING_PROVIDER` | `placeholder_twilio` | Placeholder |
+
+## Commit log
+| Commit | Message |
+|--------|---------|
+| d69b25a | Initial Commit — docs 01–10, `.gitignore`, `.env.example`, `README.md` |
+| Commit A | finalize vendor-agnostic docs, secret safety, placeholder scaffold, tracker |

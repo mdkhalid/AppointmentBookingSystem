@@ -85,10 +85,12 @@
 
 | Layer | Choice | Rationale |
 |-------|--------|-----------|
-| Telephony | Twilio (global) / Exotel (India) | Hindi ASR, WebSocket streaming, STT/TTS add-ons |
-| ASR | Deepgram / Google Speech / Exotel STT | Streaming, language hints, Indic support |
-| LLM | Gemini 2.x Flash / GPT-4o-mini | Fast, cheap, structured output, good Hindi |
-| TTS | Sarvam AI / ElevenLabs / Google TTS | Natural Hindi voices, low latency streaming |
+| Telephony | **Configurable** — examples: Twilio, Exotel, or any SIP/WebSocket provider | Hindi-capable, WebSocket streaming |
+| ASR | **Configurable** — examples: Deepgram, Google, Exotel, Azure | Streaming, language hints, Indic support |
+| LLM | **Configurable** — any model you have access to (OpenAI, Anthropic, Gemini, Groq, Ollama, Azure, self-hosted) | Fast, low-cost, structured JSON output, good Hindi |
+| TTS | **Configurable** — examples: Sarvam AI, ElevenLabs, Google, Azure | Native Hindi voice, low-latency streaming |
+
+> **No vendor is mandatory.** Select providers with `TELEPHONY_PROVIDER`, `ASR_PROVIDER`, `LLM_PROVIDER`, `TTS_PROVIDER`, `MESSAGING_PROVIDER` in `.env` and register each adapter in `src/app/providers/factory.py`. The suggested names in this document are **examples only**.
 | Orchestrator | Python FastAPI (async) or Node.js | Async WebSocket handling, fast dev |
 | Session / cache | Redis (Cluster) | Sub-ms state, TTL, distributed locks |
 | DB | PostgreSQL (primary + read replicas) | Reliable transactions, JSONB for config |

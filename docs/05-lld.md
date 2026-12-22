@@ -295,7 +295,7 @@ Output JSON only:
 
 ```json
 {
-  "model": "gemini-2.x-flash",
+  "model": "<LLM_MODEL from .env — any vendor>",
   "max_output_tokens": 160,
   "temperature": 0.2,
   "response_format": {"type":"json_object","schema": <json_schema>},

@@ -16,6 +16,7 @@
 | 08 | [Scalability & Cost](docs/08-scalability-cost.md) | Scaling model, capacity planning, unit economics, cost controls |
 | 09 | [Decision Log](docs/09-decision-log.md) | Architecture decisions (ADRs), trade-offs, alternatives considered |
 | 10 | [Admin Dashboard & User History](docs/10-admin-dashboard-and-history.md) | Phone capture + consent, patient call/appointment history, admin panels, history scalability |
+| 11 | [Provider Setup](docs/11-provider-setup.md) | Bring your own registered platforms; swap LLM/telephony/ASR/TTS/SMS via `.env` + factory |
 
 ## Quick Summary
 
@@ -31,6 +32,23 @@
 2. Read `04` → `05` for the "how".
 3. Read `06` → `08` for the cross-cutting constraints (cost, language, scale).
 4. `09` records why choices were made so the team doesn't relitigate them.
+5. Read `10` → `11` for admin/history design and how to plug in your own platforms.
+
+## Placeholder checklist (fill in after development)
+
+All external integrations are intentionally left as placeholders — nothing real is wired yet.
+
+| Placeholder | Where | Fill in when |
+|-------------|-------|--------------|
+| Provider selectors + keys | `.env` (from `.env.example`) | You choose your platforms |
+| Provider adapter classes | `src/app/providers/*.py` + `factory.py` registries | Ready to integrate APIs |
+| Webhook signature + tenant lookup | `src/app/main.py` | Telephony integration |
+| Media / VAD / ASR stream | `src/app/main.py`, `providers/asr.py` | Audio pipeline |
+| LLM request mapping + JSON validation | `src/app/providers/llm.py` | LLM integration |
+| TTS audio stream | `src/app/providers/tts.py` | Voice output |
+| SMS/WhatsApp delivery | `src/app/providers/messaging.py` | Confirmations |
+| Postgres + Redis persistence | `src/app/main.py` (LLD §5.3 schema) | Data layer |
+| Cost/rate figures | Docs 06, 08, 11 worksheet | Phase 0 vendor validation |
 
 ---
 *Version 0.1 — Draft for review. All numbers are planning estimates and should be validated during Phase 0.*
@@ -53,3 +71,14 @@ Required before any deployment: create `.env` locally from a safe template (`.en
 - Tokens are masked everywhere: logs show `sk-…abcd`, traces show token **counts** (`tokens_in`, `tokens_out`) but never raw prompt text or auth headers.
 - The admin dashboard shows aggregated token **usage/cost**, never the secret itself.
 - Rotate any token that was ever pasted into a doc, ticket, or chat. `.gitignore` cannot undo an exposure.
+
+## Provider-agnostic by design
+
+No LLM, telephony, ASR, TTS, or SMS vendor is hardcoded. Select providers in `.env`
+(`LLM_PROVIDER`, `TELEPHONY_PROVIDER`, `ASR_PROVIDER`, `TTS_PROVIDER`, `MESSAGING_PROVIDER`)
+and register your adapters in `src/app/providers/factory.py`. Any model or platform you already have
+registered can be used. See [doc 11](docs/11-provider-setup.md) for the 3-step adapter guide.
+
+## AI dev agent folders — never commit
+
+Local folders from coding agents (`.opencode/`, `.claude/`, `.cursor/`, `.windsurf/`, `.commandcode/`, `.codex/`, `.mcp.json`, `agent-sessions/`, etc.) and local shell/command history (`.bash_history`, `.pshistory`, `.command_history`) are gitignored automatically, including their session history, memory, and MCP credentials. Use `git rm -r --cached <folder>` if one was already staged; shared, intentional project config can be force-added with `git add -f` only after checking it contains no secrets.

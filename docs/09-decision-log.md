@@ -18,17 +18,17 @@ Format: **Context → Decision → Consequences → Alternatives**. Status: Prop
 - **Consequences**: Less flexible for off-script requests — mitigated by handoff. Much lower cost/latency, deterministic reliability.
 - **Alternatives**: Full ReAct/agent loop (rejected: cost, latency, unpredictability).
 
-## ADR-003 — Flash/mini class LLM with structured JSON output
+## ADR-003 — Configurable fast/cheap LLM with structured JSON output
 - **Status**: Accepted
 - **Context**: Need sub-second replies, low cost, reliable field extraction.
-- **Decision**: Use a fast, cheap model (Gemini Flash / GPT-4o-mini) with a single flat JSON schema, `max_output_tokens=160`, temperature 0.2.
-- **Consequences**: Limited reasoning — acceptable because tasks are narrow; larger model reserved for offline eval.
-- **Alternatives**: Larger model (rejected: latency + cost), fine-tuned local model (Phase 4 candidate).
+- **Decision**: Require a **fast, low-cost, structured-JSON-capable model selected via config** (`LLM_API_FORMAT`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`). Use a single flat JSON schema, `max_output_tokens=160`, temperature 0.2. Fast/cheap models such as Flash-class or mini-class are *candidates*, not a locked-in choice.
+- **Consequences**: Limited reasoning on small models — acceptable because tasks are narrow; larger model can be swapped in via `.env` for offline eval or hard calls.
+- **Alternatives**: Any vendor/model (all supported via the adapter registry), larger model (higher latency/cost), fine-tuned local model (Phase 4 candidate).
 
 ## ADR-004 — Provider-swappable telephony/ASR/TTS via interfaces
 - **Status**: Accepted
 - **Context**: India needs good Hindi ASR/TTS; vendor pricing/quality varies and changes.
-- **Decision**: Abstract each provider behind an interface; support Twilio + Exotel, Deepgram/Google STT, Sarvam/ElevenLabs/Google TTS.
+- **Decision**: Abstract each provider behind a `Protocol` interface + config-driven factory (`src/app/providers/factory.py`). Vendor names in docs/code are placeholder examples only; any registered platform can be used by adding one adapter class.
 - **Consequences**: Extra adapter code; big upside in resilience and cost negotiation.
 - **Alternatives**: Single vendor lock-in (rejected: risk + Hindi quality uncertainty).
 

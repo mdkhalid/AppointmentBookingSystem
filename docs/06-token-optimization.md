@@ -13,7 +13,7 @@ A typical voice agent per turn sends: full conversation history (500–2000 toke
 3. **Send state, not history.** Pass a compact slot object + last 2 turns, not the full transcript.
 4. **Tiny system prompt.** < 300 tokens, config-driven, one flat JSON schema.
 5. **Cap output.** `max_output_tokens=160`, replies are one short sentence.
-6. **Cheap model.** Flash/mini class; reserve larger models only for offline eval, not live calls.
+6. **Cheap model.** Use whichever fast, low-cost model you have registered; reserve larger models for offline eval or fallback, not default live calls.
 7. **Cache aggressively.** FAQ and greetings are templates; semantic cache for repeated questions.
 
 ## 6.3 Techniques (ordered by impact)
@@ -89,7 +89,7 @@ Compare naive: ~12,000. **~8–10× reduction.**
 
 ## 6.5 Cost model (illustrative)
 
-Assume a Flash-class model at ≈ ₹0.5 / 1M input tokens and ₹2 / 1M output tokens (verify current pricing):
+Illustrative placeholder pricing for a fast/cheap model (≈ ₹0.5 / 1M input tokens, ₹2 / 1M output tokens — replace with your chosen platform's actual rates):
 
 - Per call: (1,040 in × ₹0.5/1M) + (240 out × ₹2/1M) ≈ ₹0.00052 + ₹0.00048 ≈ **₹0.001** in LLM cost.
 - Add telephony + ASR + TTS ≈ ₹0.4–1.2/call.
