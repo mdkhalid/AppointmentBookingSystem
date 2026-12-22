@@ -34,8 +34,8 @@
 | P1-5 | Session store abstraction + compact history cap | [x] | Commit B | `session.py`, last-2-turns cap, token budget |
 | P1-6 | Deterministic slot parser & state machine | [x] | Commit B | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [ ] | — | LLM remains placeholder |
-| P1-8 | FastAPI routers: appointments, availability, history, admin | [ ] | — | Local dev store |
-| P1-9 | Unit + API test suite | [~] | Commit B | 14 domain tests passing; API tests next |
+| P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | Commit C | `api/routes.py`, schemas, deps, 20 endpoints |
+| P1-9 | Unit + API test suite | [x] | Commit C | 20 tests passing (14 domain + 6 API) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -75,4 +75,5 @@
 |--------|---------|
 | d69b25a | Initial Commit — docs 01–10, `.gitignore`, `.env.example`, `README.md` |
 | 1a197b2 | docs: vendor-agnostic placeholders, secret safety, admin/history design and scaffold |
-| Commit B | feat(core): domain models, availability, booking service, session store, tests |
+| 12d7e59 | feat(core): domain models, availability, booking service, session store and 14 tests |
+| Commit C | feat(api): REST endpoints for availability, bookings, history, analytics + API tests |

@@ -4,14 +4,25 @@ Run locally:  uvicorn src.app.main:app --reload
 Expose /ws/call/{call_id} over HTTPS (ngrok / tunnel) for Twilio/Exotel media.
 """
 from fastapi import FastAPI, WebSocket, Request
+from fastapi.responses import JSONResponse
 
+from .api.routes import router as api_router
 from .config import settings
+from .core.errors import DomainError
+from .core.session import SessionState
 from .core.state_machine import State, detect_language, is_emergency, is_handoff_request
 from .core.slot_parser import extract_slots
 from .providers.factory import get_asr, get_llm, get_messaging, get_telephony, get_tts
 from .providers.llm import SYSTEM_PROMPT_PLACEHOLDER
 
 app = FastAPI(title="ClinicAI Voice Agent (scaffold — vendor-agnostic placeholders)")
+app.include_router(api_router)
+
+
+@app.exception_handler(DomainError)
+async def domain_error_handler(request: Request, exc: DomainError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
+
 
 # Instantiate whichever providers are selected in .env — no vendor hardcoded here.
 telephony = get_telephony()
@@ -40,24 +51,27 @@ async def incoming_call(request: Request):
 async def call_stream(websocket: WebSocket, call_id: str):
     """PLACEHOLDER: audio in -> VAD -> ASR -> state machine -> LLM (if needed) -> TTS -> audio out."""
     await websocket.accept()
-    session = {"call_id": call_id, "state": State.IDLE, "lang": "hi", "slots": {}, "turn": 0, "history": []}
+    session = SessionState(call_id=call_id, tenant_id="t_demo")
     try:
         while True:
             audio = await websocket.receive_bytes()
             # PLACEHOLDER: feed `audio` to VAD/ASR; on end-of-speech get `transcript`
             transcript = "PLACEHOLDER_TRANSCRIPT"  # replace with: await asr.transcribe_stream(...)
-            session["turn"] += 1
-            if session["state"] == State.IDLE:
-                session["lang"] = detect_language(transcript)
-                session["state"] = State.GREETING
+            session.turn += 1
+            if session.state == State.IDLE:
+                session.lang = detect_language(transcript)
+                session.state = State.GREETING
             if is_emergency(transcript) or is_handoff_request(transcript):
-                session["state"] = State.HANDOFF
-            session["slots"].update({k: v for k, v in extract_slots(transcript).items() if v})
-            # PLACEHOLDER: compact history cap (last 2 turns) + Redis persistence
+                session.state = State.HANDOFF
+            session.slots.update({k: v for k, v in extract_slots(transcript).items() if v})
+            session.add_turn("u", transcript)
+            # PLACEHOLDER: Redis persistence via SessionStore
             result = await llm.extract_turn(
-                SYSTEM_PROMPT_PLACEHOLDER.format(agent_name="Sahayika", clinic_name="Clinic", lang=session["lang"]),
-                session, transcript,
+                SYSTEM_PROMPT_PLACEHOLDER.format(agent_name="Sahayika", clinic_name="Clinic", lang=session.lang),
+                session.compact_context(), transcript,
             )
-            await websocket.send_json({"reply": result["reply"], "lang": session["lang"], "state": session["state"].value})
+            session.add_turn("a", result["reply"])
+            await websocket.send_json({"reply": result["reply"], "lang": session.lang,
+                                       "state": session.state.value})
     except Exception:
         await websocket.close()
