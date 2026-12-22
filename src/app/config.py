@@ -51,6 +51,8 @@ class Settings:
     whatsapp_phone_number_id: str = _env("WHATSAPP_PHONE_NUMBER_ID")
 
     # ---- Data ----
+    repository_backend: str = _env("REPOSITORY_BACKEND", "memory")  # memory | postgres
+    session_backend: str = _env("SESSION_BACKEND", "memory")        # memory | redis
     database_url: str = _env("DATABASE_URL", "postgres://user:password@localhost:5432/clinica")
     redis_url: str = _env("REDIS_URL", "redis://localhost:6379/0")
 

@@ -35,7 +35,7 @@
 | P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | 1a91f84 | 25 tests passing (domain + API + orchestrator) |
+| P1-9 | Unit + API test suite | [x] | Commit F | 29 tests passing (domain + API + orchestrator + persistence) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -45,7 +45,7 @@
 | P1-12 | LLM adapter + JSON schema validation | [ ] | — | Placeholder in `providers/llm.py` |
 | P1-13 | TTS streaming | [ ] | — | Placeholder in `providers/tts.py` |
 | P1-14 | SMS/WhatsApp confirmations | [ ] | — | Placeholder in `providers/messaging.py` |
-| P1-15 | Postgres + Redis persistence | [ ] | — | Schema in `docs/05-lld.md` |
+| P1-15 | Postgres + Redis persistence | [x] | Commit F | `db/schema.sql`, `postgres_repository.py`, `redis_session.py`, env-selectable |
 
 ## Phase 2 — Multi-tenant, history & admin UI
 | ID | Task | Status | Commit | Notes |
@@ -79,6 +79,7 @@
 | 48f98d5 | feat(api): REST endpoints for availability, bookings, history, admin overview and API tests |
 | 1a91f84 | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn endpoint and 25 tests |
 | a4af07c | chore: pytest config, local dev instructions and finalized tracker |
+| Commit F | feat(persistence): Postgres repository, schema.sql, Redis session store, backend selection, 4 tests |
 
 ## Next actions
 1. Choose your registered platforms (doc 11 worksheet) → fill `.env` locally (gitignored).

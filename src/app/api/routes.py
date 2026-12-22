@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from ..core.availability import get_slots
 from ..core.booking import BookingService
 from ..core.errors import NotFoundError
-from ..core.memory_repository import InMemoryRepository
+from ..core.repository import Repository
 from ..core.models import CallRecord
 from ..core.orchestrator import TurnOrchestrator
 from ..core.session import InMemorySessionStore
@@ -27,7 +27,7 @@ class TurnRequest(BaseModel):
     from_number: str = ""
 
 
-def _tenant_or_404(repo: InMemoryRepository, tenant_id: str):
+def _tenant_or_404(repo: Repository, tenant_id: str):
     t = repo.get_tenant(tenant_id)
     if not t:
         raise NotFoundError("Tenant not found")
@@ -45,14 +45,14 @@ async def conversation_turn(body: TurnRequest, orch: TurnOrchestrator = Depends(
 
 # ---- Admin: tenants & config ----
 @router.get("/tenants")
-def list_tenants(repo: InMemoryRepository = Depends(get_repo)):
+def list_tenants(repo: Repository = Depends(get_repo)):
     return [{"id": t.id, "name": t.name, "phone_number": t.phone_number,
              "timezone": t.timezone, "slot_minutes": t.slot_minutes,
              "agent_name": t.agent_name, "languages": t.languages} for t in repo.list_tenants()]
 
 
 @router.patch("/tenants/{tenant_id}/config")
-def update_tenant_config(tenant_id: str, payload: dict, repo: InMemoryRepository = Depends(get_repo)):
+def update_tenant_config(tenant_id: str, payload: dict, repo: Repository = Depends(get_repo)):
     t = _tenant_or_404(repo, tenant_id)
     allowed = {"name", "slot_minutes", "agent_name", "fallback_number", "prompt_version", "timezone"}
     for k, v in payload.items():
@@ -67,7 +67,7 @@ def update_tenant_config(tenant_id: str, payload: dict, repo: InMemoryRepository
 def availability(tenant_id: str = "t_demo", doctor_id: Optional[str] = None,
                  day: Optional[str] = None, preferred_time: Optional[str] = None,
                  lang: str = "hi", limit: int = Query(3, ge=1, le=20),
-                 repo: InMemoryRepository = Depends(get_repo)):
+                 repo: Repository = Depends(get_repo)):
     tenant = _tenant_or_404(repo, tenant_id)
     target_day = date.fromisoformat(day) if day else date.today()
     slots = get_slots(repo, tenant, target_day, doctor_id=doctor_id,
@@ -88,7 +88,7 @@ def create_appointment(body: BookingCreate, svc: BookingService = Depends(get_bo
 @router.get("/appointments/{appointment_id}")
 def get_appointment(tenant_id: str = "t_demo", appointment_id: str = "",
                     svc: BookingService = Depends(get_booking),
-                    repo: InMemoryRepository = Depends(get_repo)):
+                    repo: Repository = Depends(get_repo)):
     appt = svc.repo.get_appointment(tenant_id, appointment_id)
     if not appt:
         raise NotFoundError("Appointment not found")
@@ -110,7 +110,7 @@ def cancel_appointment(appointment_id: str, body: CancelRequest,
 # ---- Patient & history ----
 @router.get("/patients")
 def get_patient(tenant_id: str = "t_demo", phone: str = "",
-                repo: InMemoryRepository = Depends(get_repo)):
+                repo: Repository = Depends(get_repo)):
     if not phone:
         raise HTTPException(422, "phone is required")
     p = repo.get_or_create_patient(tenant_id, phone)
@@ -130,7 +130,7 @@ def history_by_phone(tenant_id: str = "t_demo", phone: str = "",
 @router.get("/patients/{patient_id}/history")
 def patient_history(patient_id: str, tenant_id: str = "t_demo",
                     svc: BookingService = Depends(get_booking),
-                    repo: InMemoryRepository = Depends(get_repo)):
+                    repo: Repository = Depends(get_repo)):
     p = repo.get_patient(tenant_id, patient_id)
     if not p:
         raise NotFoundError("Patient not found")
@@ -141,7 +141,7 @@ def patient_history(patient_id: str, tenant_id: str = "t_demo",
 def patient_calls(patient_id: str, tenant_id: str = "t_demo",
                   limit: int = Query(50, ge=1, le=200), cursor: Optional[str] = None,
                   svc: BookingService = Depends(get_booking),
-                  repo: InMemoryRepository = Depends(get_repo)):
+                  repo: Repository = Depends(get_repo)):
     if not repo.get_patient(tenant_id, patient_id):
         raise NotFoundError("Patient not found")
     rows = repo.list_calls(tenant_id, patient_id=patient_id, limit=limit, cursor=cursor)
@@ -151,7 +151,7 @@ def patient_calls(patient_id: str, tenant_id: str = "t_demo",
 @router.get("/patients/{patient_id}/appointments")
 def patient_appointments(patient_id: str, tenant_id: str = "t_demo",
                          svc: BookingService = Depends(get_booking),
-                         repo: InMemoryRepository = Depends(get_repo)):
+                         repo: Repository = Depends(get_repo)):
     p = repo.get_patient(tenant_id, patient_id)
     if not p:
         raise NotFoundError("Patient not found")
@@ -161,7 +161,7 @@ def patient_appointments(patient_id: str, tenant_id: str = "t_demo",
 
 # ---- Call records (for history & analytics) ----
 @router.post("/calls", status_code=201)
-def create_call(body: CallCreate, repo: InMemoryRepository = Depends(get_repo)):
+def create_call(body: CallCreate, repo: Repository = Depends(get_repo)):
     _tenant_or_404(repo, body.tenant_id)
     patient = repo.get_or_create_patient(body.tenant_id, body.from_number) if body.from_number else None
     call = CallRecord(
@@ -181,7 +181,7 @@ def create_call(body: CallCreate, repo: InMemoryRepository = Depends(get_repo)):
 def list_calls(tenant_id: str = "t_demo", patient_id: Optional[str] = None,
                limit: int = Query(50, ge=1, le=200), cursor: Optional[str] = None,
                svc: BookingService = Depends(get_booking),
-               repo: InMemoryRepository = Depends(get_repo)):
+               repo: Repository = Depends(get_repo)):
     _tenant_or_404(repo, tenant_id)
     rows = repo.list_calls(tenant_id, patient_id=patient_id, limit=limit, cursor=cursor)
     return {"items": [svc._serialize_call(c) for c in rows]}
@@ -191,7 +191,7 @@ def list_calls(tenant_id: str = "t_demo", patient_id: Optional[str] = None,
 @router.get("/analytics/overview")
 def analytics_overview(tenant_id: str = "t_demo",
                        svc: BookingService = Depends(get_booking),
-                       repo: InMemoryRepository = Depends(get_repo)):
+                       repo: Repository = Depends(get_repo)):
     _tenant_or_404(repo, tenant_id)
     appts = repo.list_appointments(tenant_id)
     calls = repo.list_calls(tenant_id, limit=10000)

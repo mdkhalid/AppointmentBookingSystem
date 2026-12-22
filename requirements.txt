@@ -4,5 +4,6 @@ httpx>=0.27
 pydantic>=2.8
 python-dotenv>=1.0
 redis>=5.0
-asyncpg>=0.29
-sqlalchemy[asyncio]>=2.0
+# Optional production persistence backends:
+# psycopg[binary]>=3.1   # REPOSITORY_BACKEND=postgres
+# redis>=5.0             # already listed above; SESSION_BACKEND=redis
