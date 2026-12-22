@@ -1,0 +1,209 @@
+import { useEffect, useState } from 'react';
+import { api, type Appointment, type CallRecord, type HistoryEvent,
+         type Overview, type PatientHistory, type Tenant } from './api';
+import { t, type Lang } from './i18n';
+
+type Panel = 'overview' | 'live' | 'appointments' | 'patients' | 'calls' | 'handoffs' | 'analytics' | 'settings';
+const TENANT = 't_demo';
+
+export default function App() {
+  const [lang, setLang] = useState<Lang>('en');
+  const [panel, setPanel] = useState<Panel>('overview');
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [calls, setCalls] = useState<CallRecord[]>([]);
+  const [handoffs, setHandoffs] = useState<CallRecord[]>([]);
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [phone, setPhone] = useState('+919876543210');
+  const [history, setHistory] = useState<PatientHistory | null>(null);
+  const [config, setConfig] = useState({ agent_name: 'Sahayika', slot_minutes: 15, fallback_number: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
+
+  async function refresh() {
+    setLoading(true); setError('');
+    try {
+      const [ov, ap, cl, ho, tn] = await Promise.all([
+        api.overview(TENANT), api.appointments(TENANT), api.calls(TENANT),
+        api.handoffs(TENANT), api.tenants(),
+      ]);
+      setOverview(ov); setAppointments(ap.items); setCalls(cl.items);
+      setHandoffs(ho.items); setTenants(tn);
+      const current = tn.find(x => x.id === TENANT);
+      if (current) setConfig({ agent_name: current.agent_name, slot_minutes: current.slot_minutes,
+                               fallback_number: current.fallback_number || '' });
+    } catch (e) { setError(String(e)); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => { if (panel === 'patients' && history) void searchPatient(); }, [lang]);
+
+  async function searchPatient() {
+    setError('');
+    try { setHistory(await api.history(TENANT, phone)); }
+    catch (e) { setError(String(e)); }
+  }
+
+  async function saveConfig() {
+    setError('');
+    try { await api.updateConfig(TENANT, config); await refresh(); }
+    catch (e) { setError(String(e)); }
+  }
+
+  const nav: Array<[Panel, Parameters<typeof t>[1]]> = [
+    ['overview', 'overview'], ['live', 'live'], ['appointments', 'appointments'],
+    ['patients', 'patients'], ['calls', 'calls'], ['handoffs', 'handoffs'],
+    ['analytics', 'analytics'], ['settings', 'settings'],
+  ];
+
+  const callTable = (rows: CallRecord[], showSummary = false) => (
+    <table>
+      <thead><tr><th>ID</th><th>{tr('time')}</th><th>{tr('language')}</th>
+        <th>{tr('intent')}</th><th>{tr('outcome')}</th><th>{tr('duration')}</th>
+        <th>Tokens</th>{showSummary && <th>Summary</th>}</tr></thead>
+      <tbody>{rows.map(c => <tr key={c.id}>
+        <td>{c.id}</td><td>{c.at.slice(0, 16).replace('T', ' ')}</td><td>{c.language}</td>
+        <td>{c.intent || '—'}</td><td><span className={`badge ${c.outcome}`}>{c.outcome}</span></td>
+        <td>{c.duration_s}</td><td>{c.tokens_in}/{c.tokens_out}</td>
+        {showSummary && <td>{c.summary || '—'}</td>}
+      </tr>)}</tbody>
+    </table>
+  );
+
+  const apptTable = (rows: Appointment[]) => (
+    <table>
+      <thead><tr><th>{tr('doctor')}</th><th>{tr('time')}</th><th>{tr('status')}</th>
+        <th>Code</th><th>Patient</th><th>Phone</th></tr></thead>
+      <tbody>{rows.map(a => <tr key={a.appointment_id}>
+        <td>{a.doctor_id}</td><td>{a.starts_at.slice(0, 16).replace('T', ' ')}</td>
+        <td><span className={`badge ${a.status}`}>{a.status}</span></td>
+        <td>{a.confirmation}</td><td>{a.patient_name}</td><td>{a.patient_phone}</td>
+      </tr>)}</tbody>
+    </table>
+  );
+
+  const eventTable = (rows: HistoryEvent[]) => (
+    <table>
+      <thead><tr><th>{tr('time')}</th><th>Event</th><th>Actor</th><th>Old</th><th>New</th></tr></thead>
+      <tbody>{rows.map(e => <tr key={e.id}>
+        <td>{e.at.slice(0, 16).replace('T', ' ')}</td>
+        <td><span className={`badge ${e.type}`}>{e.type}</span></td><td>{e.actor}</td>
+        <td>{e.old_starts_at ? e.old_starts_at.slice(0, 16).replace('T', ' ') : '—'}</td>
+        <td>{e.new_starts_at ? e.new_starts_at.slice(0, 16).replace('T', ' ') : '—'}</td>
+      </tr>)}</tbody>
+    </table>
+  );
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="brand">{tr('title')}<small>{tr('subtitle')}</small></div>
+        <nav className="nav">
+          {nav.map(([id, label]) => (
+            <button key={id} className={panel === id ? 'active' : ''} onClick={() => setPanel(id)}>
+              {tr(label)}
+            </button>
+          ))}
+        </nav>
+      </aside>
+      <main className="main">
+        <div className="topbar">
+          <div><h1>{tr(nav.find(([id]) => id === panel)![1])}</h1>
+            <p>{tenants[0]?.name || 'Clinic'} · {TENANT} · {loading ? tr('loading') : ''}</p></div>
+          <div className="controls">
+            <button className="btn secondary" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}>
+              {lang === 'en' ? 'हिंदी' : 'English'}
+            </button>
+            <button className="btn" onClick={() => void refresh()}>{tr('refresh')}</button>
+          </div>
+        </div>
+        {error && <div className="error">{tr('error')}: {error}</div>}
+
+        {panel === 'overview' && <>
+          <div className="cards">
+            <div className="card"><div className="label">{tr('totalCalls')}</div><div className="value">{overview?.total_calls ?? 0}</div></div>
+            <div className="card"><div className="label">{tr('bookings')}</div><div className="value">{overview?.confirmed_appointments ?? 0}</div></div>
+            <div className="card"><div className="label">{tr('handoffsCount')}</div><div className="value">{overview?.handoff_calls ?? 0}</div></div>
+            <div className="card"><div className="label">{tr('cost')}</div><div className="value">₹{overview?.cost_inr ?? 0}</div></div>
+          </div>
+          <div className="panel"><h2>{tr('callHistory')}</h2>{calls.length ? callTable(calls.slice(0, 10)) : <p className="muted">{tr('noData')}</p>}</div>
+        </>}
+
+        {panel === 'live' && <div className="panel">
+          <h2>{tr('live')}</h2>
+          <p className="muted">{tr('listen')}</p>
+          {callTable(calls.slice(0, 10))}
+        </div>}
+
+        {panel === 'appointments' && <div className="panel">
+          <h2>{tr('appointmentHistory')}</h2>
+          {appointments.length ? apptTable(appointments) : <p className="muted">{tr('noData')}</p>}
+        </div>}
+
+        {panel === 'patients' && <>
+          <div className="panel"><h2>{tr('patient')}</h2>
+            <div className="row">
+              <input value={phone} onChange={e => setPhone(e.target.value)} placeholder={tr('searchPhone')} />
+              <button className="btn" onClick={() => void searchPatient()}>{tr('search')}</button>
+            </div>
+            {history && <>
+              <p className="muted">{history.patient.name || '—'} · {history.patient.phone} ·
+                {history.patient.consent ? ' ✓ consent' : ' ✗ no consent'}</p>
+              <h3>{tr('appointmentHistory')}</h3>
+              {history.appointments.length ? apptTable(history.appointments) : <p className="muted">{tr('noHistory')}</p>}
+              <h3>{tr('callHistory')}</h3>
+              {history.calls.length ? callTable(history.calls) : <p className="muted">{tr('noData')}</p>}
+              <h3>{tr('changeTrail')}</h3>
+              {history.events.length ? eventTable(history.events) : <p className="muted">{tr('noData')}</p>}
+            </>}
+          </div>
+        </>}
+
+        {panel === 'calls' && <div className="panel">
+          <h2>{tr('callHistory')}</h2>
+          {calls.length ? callTable(calls) : <p className="muted">{tr('noData')}</p>}
+        </div>}
+
+        {panel === 'handoffs' && <div className="panel">
+          <h2>{tr('handoffs')}</h2>
+          {handoffs.length ? callTable(handoffs, true) : <p className="muted">{tr('noData')}</p>}
+        </div>}
+
+        {panel === 'analytics' && <>
+          <div className="cards">
+            <div className="card"><div className="label">{tr('tokens')}</div>
+              <div className="value">{overview?.tokens_in ?? 0} / {overview?.tokens_out ?? 0}</div></div>
+            <div className="card"><div className="label">{tr('bookings')}</div>
+              <div className="value">{overview?.booked_calls ?? 0}</div></div>
+            <div className="card"><div className="label">{tr('confirmed')}</div>
+              <div className="value">{overview?.confirmed_appointments ?? 0}</div></div>
+            <div className="card"><div className="label">{tr('cancelled')}</div>
+              <div className="value">{overview?.cancelled_appointments ?? 0}</div></div>
+          </div>
+          <div className="panel"><h2>{tr('languageMix')}</h2>
+            <p className="muted">{JSON.stringify(overview?.language_mix ?? {})}</p>
+          </div>
+        </>}
+
+        {panel === 'settings' && <div className="panel">
+          <h2>{tr('settings')}</h2>
+          <div className="form-grid">
+            <label>{tr('clinicName')}<input disabled value={tenants[0]?.name || ''} /></label>
+            <label>{tr('agentName')}<input value={config.agent_name}
+              onChange={e => setConfig({ ...config, agent_name: e.target.value })} /></label>
+            <label>{tr('slotMinutes')}<input type="number" value={config.slot_minutes}
+              onChange={e => setConfig({ ...config, slot_minutes: Number(e.target.value) })} /></label>
+            <label>{tr('fallback')}<input value={config.fallback_number}
+              onChange={e => setConfig({ ...config, fallback_number: e.target.value })} /></label>
+          </div>
+          <div className="row" style={{ marginTop: 16 }}>
+            <button className="btn" onClick={() => void saveConfig()}>{tr('save')}</button>
+          </div>
+        </div>}
+      </main>
+    </div>
+  );
+}

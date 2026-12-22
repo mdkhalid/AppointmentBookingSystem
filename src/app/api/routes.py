@@ -83,6 +83,24 @@ def availability(tenant_id: str = "t_demo", doctor_id: Optional[str] = None,
 
 
 # ---- Appointments ----
+@router.get("/appointments")
+def list_appointments(tenant_id: str = "t_demo", doctor_id: Optional[str] = None,
+                      svc: BookingService = Depends(get_booking),
+                      repo: Repository = Depends(get_repo)):
+    _tenant_or_404(repo, tenant_id)
+    rows = repo.list_appointments(tenant_id, doctor_id=doctor_id)
+    return {"items": [svc._serialize(a) for a in rows]}
+
+
+@router.get("/handoffs")
+def handoff_queue(tenant_id: str = "t_demo",
+                  svc: BookingService = Depends(get_booking),
+                  repo: Repository = Depends(get_repo)):
+    _tenant_or_404(repo, tenant_id)
+    rows = [c for c in repo.list_calls(tenant_id, limit=200) if c.outcome == "handoff"]
+    return {"items": [svc._serialize_call(c) for c in rows]}
+
+
 @router.post("/appointments", status_code=201)
 def create_appointment(body: BookingCreate, svc: BookingService = Depends(get_booking)):
     return svc.book(body.tenant_id, body.doctor_id, body.starts_at,

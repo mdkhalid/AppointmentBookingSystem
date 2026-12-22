@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: a4af07c
+**Last updated**: Commit H
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -51,9 +51,9 @@
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P2-1 | Tenant isolation + auth | [ ] | — | |
-| P2-2 | Reschedule / cancel APIs + voice flow | [ ] | — | |
-| P2-3 | Patient call history + appointment history + events | [ ] | — | API design in `docs/10` |
-| P2-4 | Admin dashboard web UI (React/TS) | [ ] | — | Panels in `docs/10 §10.4` |
+| P2-2 | Reschedule / cancel APIs + voice flow | [~] | 12d7e59 | API + reschedule/cancel events done; voice reschedule/cancel flow pending |
+| P2-3 | Patient call history + appointment history + events | [x] | 48f98d5 | `/v1/history`, patient endpoints, dashboard Patient Lookup panel |
+| P2-4 | Admin dashboard web UI (React/TS) | [x] | Commit H | `dashboard/`, bilingual hi/en, 8 panels, Vite build verified |
 
 ## Phase 3 — Proactive & Insights
 | ID | Task | Status | Commit | Notes |
@@ -80,7 +80,8 @@
 | 1a91f84 | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn endpoint and 25 tests |
 | a4af07c | chore: pytest config, local dev instructions and finalized tracker |
 | 1b142a8 | feat(persistence): Postgres repository, schema.sql, Redis session store, backend selection and 4 tests |
-| Commit G | feat(webhook): HMAC signature verification, tenant mapping, call record and handoff endpoint |
+| 94f7438 | feat(webhook): HMAC signature verification, tenant lookup, call records and handoff endpoint |
+| Commit H | feat(dashboard): bilingual React/TS admin panel, appointments/handoffs endpoints, 33 tests |
 
 ## Next actions
 1. Choose your registered platforms (doc 11 worksheet) → fill `.env` locally (gitignored).
