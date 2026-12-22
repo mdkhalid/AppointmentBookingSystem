@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: Commit E (1a91f84 + cleanup)
+**Last updated**: a4af07c
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -78,7 +78,7 @@
 | 12d7e59 | feat(core): domain models, availability, booking service, session store and 14 tests |
 | 48f98d5 | feat(api): REST endpoints for availability, bookings, history, admin overview and API tests |
 | 1a91f84 | feat(orchestrator): deterministic turn engine, token budget guard, /v1/turn endpoint and 25 tests |
-| Commit E | chore: pytest config, local dev instructions, tracker hash finalization |
+| a4af07c | chore: pytest config, local dev instructions and finalized tracker |
 
 ## Next actions
 1. Choose your registered platforms (doc 11 worksheet) → fill `.env` locally (gitignored).
