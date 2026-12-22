@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: Commit H
+**Last updated**: c76cb29
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -81,11 +81,12 @@
 | a4af07c | chore: pytest config, local dev instructions and finalized tracker |
 | 1b142a8 | feat(persistence): Postgres repository, schema.sql, Redis session store, backend selection and 4 tests |
 | 94f7438 | feat(webhook): HMAC signature verification, tenant lookup, call records and handoff endpoint |
-| Commit H | feat(dashboard): bilingual React/TS admin panel, appointments/handoffs endpoints, 33 tests |
+| c76cb29 | feat(dashboard): bilingual React/TS admin panel, appointments/handoffs endpoints |
 
 ## Next actions
 1. Choose your registered platforms (doc 11 worksheet) → fill `.env` locally (gitignored).
-2. Implement real adapters in `src/app/providers/` and add them to the factory registries.
-3. Replace `InMemoryRepository` with Postgres and `InMemorySessionStore` with Redis.
-4. Wire telephony webhook signature validation + WebSocket media stream.
-5. Build the React admin dashboard (panels in `docs/10 §10.4`).
+2. Implement real provider adapters in `src/app/providers/` and register them in `factory.py`
+   (telephony audio stream, ASR, LLM, TTS, SMS/WhatsApp).
+3. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
+4. Build Phase 3: outbound reminders, confirmation IVR, analytics & patient portal.
+5. Voice reschedule/cancel flow + recording playback with consent gating.
