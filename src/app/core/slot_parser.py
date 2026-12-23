@@ -1,12 +1,24 @@
 """Deterministic slot parsing (zero LLM tokens) for Hindi / English / Hinglish."""
+
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 RELATIVE_DAYS = {"आज": 0, "today": 0, "kal": 1, "कल": 1, "tomorrow": 1, "परसों": 2, "day after": 2}
 WEEKDAYS = {
-    "सोमवार": 0, "monday": 0, "मंगलवार": 1, "tuesday": 1,
-    "बुधवार": 2, "wednesday": 2, "गुरुवार": 3, "thursday": 3,
-    "शुक्रवार": 4, "friday": 4, "शनिवार": 5, "saturday": 5, "रविवार": 6, "sunday": 6,
+    "सोमवार": 0,
+    "monday": 0,
+    "मंगलवार": 1,
+    "tuesday": 1,
+    "बुधवार": 2,
+    "wednesday": 2,
+    "गुरुवार": 3,
+    "thursday": 3,
+    "शुक्रवार": 4,
+    "friday": 4,
+    "शनिवार": 5,
+    "saturday": 5,
+    "रविवार": 6,
+    "sunday": 6,
 }
 EVENING = {"शाम": 12, "evening": 12, "pm": 12, "sham": 12, "shaam": 12, "साँझ": 12}
 TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(बजे|baje|pm|am|o'clock)?\b", re.I)

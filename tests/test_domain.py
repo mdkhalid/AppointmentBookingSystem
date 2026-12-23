@@ -1,5 +1,6 @@
 """Core domain tests — no external providers required."""
-from datetime import date, datetime, time, timedelta, timezone
+
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -9,15 +10,21 @@ from src.app.core.errors import InvalidSlotError, SlotTakenError
 from src.app.core.memory_repository import InMemoryRepository, seed_demo_clinic
 from src.app.core.session import InMemorySessionStore, SessionState
 from src.app.core.slot_parser import extract_slots, parse_date, parse_phone, parse_time
-from src.app.core.state_machine import (State, detect_language, is_emergency,
-                                        is_handoff_request, needs_llm, next_state)
+from src.app.core.state_machine import (
+    State,
+    detect_language,
+    is_emergency,
+    is_handoff_request,
+    needs_llm,
+    next_state,
+)
 
 
 def _next_slot(repo, tenant, doctor_id="d_sharma"):
     tz = clinic_tz(tenant.timezone)
     base = datetime.now(tz) + timedelta(days=1)
     base = base.replace(hour=10, minute=0, second=0, microsecond=0)
-    return base.astimezone(timezone.utc)
+    return base.astimezone(UTC)
 
 
 # ---- Slot parsing ----
@@ -63,16 +70,29 @@ def test_safety_and_deterministic_routing():
     assert not needs_llm(State.GREETING) and not needs_llm(State.CONFIRM)
     assert next_state(State.INTENT, "emergency", {}) == State.HANDOFF
     assert next_state(State.INTENT, "history", {}) == State.HISTORY
-    assert next_state(State.SLOT_FILL, "book", {"doctor": "d", "date": "x", "time": "y",
-                                                "patient_name": "n", "phone": "p"}) == State.AVAILABILITY
+    assert (
+        next_state(
+            State.SLOT_FILL,
+            "book",
+            {"doctor": "d", "date": "x", "time": "y", "patient_name": "n", "phone": "p"},
+        )
+        == State.AVAILABILITY
+    )
 
 
 # ---- Availability ----
 def test_availability_ranks_and_formats_bilingual():
     repo = InMemoryRepository()
     tenant = seed_demo_clinic(repo)
-    slots = get_slots(repo, tenant, date.today() + timedelta(days=1),
-                      doctor_id="d_sharma", preferred_time="16:00", lang="hi", limit=3)
+    slots = get_slots(
+        repo,
+        tenant,
+        date.today() + timedelta(days=1),
+        doctor_id="d_sharma",
+        preferred_time="16:00",
+        lang="hi",
+        limit=3,
+    )
     assert len(slots) == 3
     assert "बजे" in slots[0].label_hi
     assert "PM" in slots[0].label_en or "AM" in slots[0].label_en
@@ -85,8 +105,13 @@ def test_availability_excludes_booked_slots():
     svc = BookingService(repo)
     start = _next_slot(repo, tenant)
     svc.book(tenant.id, "d_sharma", start, "राम", "+919876543210")
-    slots = get_slots(repo, tenant, start.astimezone(clinic_tz(tenant.timezone)).date(),
-                      doctor_id="d_sharma", limit=50)
+    slots = get_slots(
+        repo,
+        tenant,
+        start.astimezone(clinic_tz(tenant.timezone)).date(),
+        doctor_id="d_sharma",
+        limit=50,
+    )
     assert all(s.starts_at != start for s in slots)
 
 
@@ -96,11 +121,22 @@ def test_booking_writes_event_and_prevents_double_booking():
     tenant = seed_demo_clinic(repo)
     svc = BookingService(repo)
     start = _next_slot(repo, tenant)
-    res = svc.book(tenant.id, "d_sharma", start, "राम", "+919876543210",
-                   call_id="ca_1", idempotency_key="book_ca_1_3")
+    res = svc.book(
+        tenant.id,
+        "d_sharma",
+        start,
+        "राम",
+        "+919876543210",
+        call_id="ca_1",
+        idempotency_key="book_ca_1_3",
+    )
     assert res["confirmation"].startswith("CLN-")
-    assert svc.book(tenant.id, "d_sharma", start, "राम", "+919876543210",
-                    idempotency_key="book_ca_1_3") == res
+    assert (
+        svc.book(
+            tenant.id, "d_sharma", start, "राम", "+919876543210", idempotency_key="book_ca_1_3"
+        )
+        == res
+    )
     with pytest.raises(SlotTakenError):
         svc.book(tenant.id, "d_sharma", start, "सीता", "+919999999999")
     events = repo.list_events(tenant.id, appointment_id=res["appointment_id"])
@@ -125,10 +161,9 @@ def test_booking_rejects_outside_hours():
     repo = InMemoryRepository()
     tenant = seed_demo_clinic(repo)
     svc = BookingService(repo)
-    bad = (_next_slot(repo, tenant).astimezone(clinic_tz(tenant.timezone))
-           .replace(hour=22, minute=0))
+    bad = _next_slot(repo, tenant).astimezone(clinic_tz(tenant.timezone)).replace(hour=22, minute=0)
     with pytest.raises(InvalidSlotError):
-        svc.book(tenant.id, "d_sharma", bad.astimezone(timezone.utc), "राम", "+919876543210")
+        svc.book(tenant.id, "d_sharma", bad.astimezone(UTC), "राम", "+919876543210")
 
 
 def test_combined_patient_history():

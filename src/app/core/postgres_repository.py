@@ -5,13 +5,21 @@ Uses psycopg3 (sync) to match the synchronous Repository Protocol.
 set REPOSITORY_BACKEND=postgres in .env to activate.
 Connection-per-operation here; swap in psycopg_pool.ConnectionPool for production.
 """
+
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Optional
 
 from .errors import SlotTakenError
-from .models import (Appointment, AppointmentEvent, Blackout, CallRecord,
-                     Doctor, Patient, Tenant, WorkingHours)
+from .models import (
+    Appointment,
+    AppointmentEvent,
+    Blackout,
+    CallRecord,
+    Doctor,
+    Patient,
+    Tenant,
+    WorkingHours,
+)
 
 
 class PostgresRepository:
@@ -30,27 +38,31 @@ class PostgresRepository:
             self._connect_fn = lambda: psycopg.connect(conninfo, row_factory=dict_row)
 
     @contextmanager
-    def _conn(self, tenant_id: Optional[str] = None):
+    def _conn(self, tenant_id: str | None = None):
         conn = self._connect_fn()
         try:
             with conn:
                 with conn.cursor() as cur:
                     if tenant_id:
-                        cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),)
+                        )
                     yield cur
         finally:
             conn.close()
 
     # ---- Tenants ----
-    def get_tenant(self, tenant_id: str) -> Optional[Tenant]:
+    def get_tenant(self, tenant_id: str) -> Tenant | None:
         with self._conn() as cur:
             cur.execute("SELECT * FROM tenants WHERE id = %s AND active = true", (tenant_id,))
             row = cur.fetchone()
             return self._tenant(row) if row else None
 
-    def get_tenant_by_number(self, phone_number: str) -> Optional[Tenant]:
+    def get_tenant_by_number(self, phone_number: str) -> Tenant | None:
         with self._conn() as cur:
-            cur.execute("SELECT * FROM tenants WHERE phone_number = %s AND active = true", (phone_number,))
+            cur.execute(
+                "SELECT * FROM tenants WHERE phone_number = %s AND active = true", (phone_number,)
+            )
             row = cur.fetchone()
             return self._tenant(row) if row else None
 
@@ -62,37 +74,55 @@ class PostgresRepository:
     # ---- Doctors & schedule ----
     def list_doctors(self, tenant_id: str) -> list[Doctor]:
         with self._conn(tenant_id) as cur:
-            cur.execute("SELECT * FROM doctors WHERE tenant_id = %s AND active = true", (tenant_id,))
+            cur.execute(
+                "SELECT * FROM doctors WHERE tenant_id = %s AND active = true", (tenant_id,)
+            )
             return [self._doctor(r) for r in cur.fetchall()]
 
-    def get_doctor(self, tenant_id: str, doctor_id: str) -> Optional[Doctor]:
+    def get_doctor(self, tenant_id: str, doctor_id: str) -> Doctor | None:
         with self._conn(tenant_id) as cur:
-            cur.execute("SELECT * FROM doctors WHERE tenant_id = %s AND id = %s AND active = true",
-                        (tenant_id, doctor_id))
+            cur.execute(
+                "SELECT * FROM doctors WHERE tenant_id = %s AND id = %s AND active = true",
+                (tenant_id, doctor_id),
+            )
             row = cur.fetchone()
             return self._doctor(row) if row else None
 
     def list_working_hours(self, tenant_id: str) -> list[WorkingHours]:
         with self._conn(tenant_id) as cur:
             cur.execute("SELECT * FROM working_hours WHERE tenant_id = %s", (tenant_id,))
-            return [WorkingHours(tenant_id=str(r["tenant_id"]),
-                                 doctor_id=str(r["doctor_id"]) if r["doctor_id"] else None,
-                                 weekday=int(r["weekday"]),
-                                 start_time=r["start_time"].strftime("%H:%M"),
-                                 end_time=r["end_time"].strftime("%H:%M")) for r in cur.fetchall()]
+            return [
+                WorkingHours(
+                    tenant_id=str(r["tenant_id"]),
+                    doctor_id=str(r["doctor_id"]) if r["doctor_id"] else None,
+                    weekday=int(r["weekday"]),
+                    start_time=r["start_time"].strftime("%H:%M"),
+                    end_time=r["end_time"].strftime("%H:%M"),
+                )
+                for r in cur.fetchall()
+            ]
 
     def list_blackouts(self, tenant_id: str, start: datetime, end: datetime) -> list[Blackout]:
         with self._conn(tenant_id) as cur:
-            cur.execute("SELECT * FROM blackouts WHERE tenant_id = %s AND starts_at < %s AND ends_at > %s",
-                        (tenant_id, end, start))
-            return [Blackout(tenant_id=str(r["tenant_id"]),
-                             doctor_id=str(r["doctor_id"]) if r["doctor_id"] else None,
-                             starts_at=r["starts_at"], ends_at=r["ends_at"],
-                             reason=r["reason"] or "") for r in cur.fetchall()]
+            cur.execute(
+                "SELECT * FROM blackouts WHERE tenant_id = %s AND starts_at < %s AND ends_at > %s",
+                (tenant_id, end, start),
+            )
+            return [
+                Blackout(
+                    tenant_id=str(r["tenant_id"]),
+                    doctor_id=str(r["doctor_id"]) if r["doctor_id"] else None,
+                    starts_at=r["starts_at"],
+                    ends_at=r["ends_at"],
+                    reason=r["reason"] or "",
+                )
+                for r in cur.fetchall()
+            ]
 
     # ---- Patients ----
-    def get_or_create_patient(self, tenant_id: str, phone: str, name: str = "",
-                              preferred_lang: str = "hi") -> Patient:
+    def get_or_create_patient(
+        self, tenant_id: str, phone: str, name: str = "", preferred_lang: str = "hi"
+    ) -> Patient:
         with self._conn(tenant_id) as cur:
             cur.execute(
                 """INSERT INTO patients (tenant_id, phone, name, preferred_lang)
@@ -104,16 +134,22 @@ class PostgresRepository:
             )
             return self._patient(cur.fetchone())
 
-    def get_patient(self, tenant_id: str, patient_id: str) -> Optional[Patient]:
+    def get_patient(self, tenant_id: str, patient_id: str) -> Patient | None:
         with self._conn(tenant_id) as cur:
-            cur.execute("SELECT * FROM patients WHERE tenant_id = %s AND id = %s", (tenant_id, patient_id))
+            cur.execute(
+                "SELECT * FROM patients WHERE tenant_id = %s AND id = %s", (tenant_id, patient_id)
+            )
             row = cur.fetchone()
             return self._patient(row) if row else None
 
     # ---- Appointments ----
-    def list_appointments(self, tenant_id: str, doctor_id: Optional[str] = None,
-                          start: Optional[datetime] = None,
-                          end: Optional[datetime] = None) -> list[Appointment]:
+    def list_appointments(
+        self,
+        tenant_id: str,
+        doctor_id: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[Appointment]:
         sql = "SELECT * FROM appointments WHERE tenant_id = %s"
         params: list = [tenant_id]
         if doctor_id:
@@ -130,10 +166,12 @@ class PostgresRepository:
             cur.execute(sql, params)
             return [self._appointment(r) for r in cur.fetchall()]
 
-    def get_appointment(self, tenant_id: str, appointment_id: str) -> Optional[Appointment]:
+    def get_appointment(self, tenant_id: str, appointment_id: str) -> Appointment | None:
         with self._conn(tenant_id) as cur:
-            cur.execute("SELECT * FROM appointments WHERE tenant_id = %s AND id = %s",
-                        (tenant_id, appointment_id))
+            cur.execute(
+                "SELECT * FROM appointments WHERE tenant_id = %s AND id = %s",
+                (tenant_id, appointment_id),
+            )
             row = cur.fetchone()
             return self._appointment(row) if row else None
 
@@ -145,10 +183,18 @@ class PostgresRepository:
                         """UPDATE appointments SET doctor_id=%s, patient_id=%s, patient_name=%s,
                              patient_phone=%s, starts_at=%s, ends_at=%s, status=%s, language=%s,
                              updated_at=now() WHERE id=%s AND tenant_id=%s RETURNING *""",
-                        (appointment.doctor_id, appointment.patient_id, appointment.patient_name,
-                         appointment.patient_phone, appointment.starts_at, appointment.ends_at,
-                         appointment.status, appointment.language, appointment.id,
-                         appointment.tenant_id),
+                        (
+                            appointment.doctor_id,
+                            appointment.patient_id,
+                            appointment.patient_name,
+                            appointment.patient_phone,
+                            appointment.starts_at,
+                            appointment.ends_at,
+                            appointment.status,
+                            appointment.language,
+                            appointment.id,
+                            appointment.tenant_id,
+                        ),
                     )
                     row = cur.fetchone()
                 else:
@@ -156,10 +202,19 @@ class PostgresRepository:
                         """INSERT INTO appointments (tenant_id, doctor_id, patient_id, patient_name,
                              patient_phone, starts_at, ends_at, status, language, source, call_id)
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
-                        (appointment.tenant_id, appointment.doctor_id, appointment.patient_id,
-                         appointment.patient_name, appointment.patient_phone, appointment.starts_at,
-                         appointment.ends_at, appointment.status, appointment.language,
-                         appointment.source, appointment.call_id),
+                        (
+                            appointment.tenant_id,
+                            appointment.doctor_id,
+                            appointment.patient_id,
+                            appointment.patient_name,
+                            appointment.patient_phone,
+                            appointment.starts_at,
+                            appointment.ends_at,
+                            appointment.status,
+                            appointment.language,
+                            appointment.source,
+                            appointment.call_id,
+                        ),
                     )
                     row = cur.fetchone()
             except Exception as exc:
@@ -175,17 +230,26 @@ class PostgresRepository:
                 """INSERT INTO appointment_events (tenant_id, appointment_id, patient_id, event_type,
                      old_starts_at, new_starts_at, actor, call_id, metadata)
                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
-                (event.tenant_id, event.appointment_id, event.patient_id, event.event_type,
-                 event.old_starts_at, event.new_starts_at, event.actor, event.call_id,
-                 __import__("json").dumps(event.metadata)),
+                (
+                    event.tenant_id,
+                    event.appointment_id,
+                    event.patient_id,
+                    event.event_type,
+                    event.old_starts_at,
+                    event.new_starts_at,
+                    event.actor,
+                    event.call_id,
+                    __import__("json").dumps(event.metadata),
+                ),
             )
             row = cur.fetchone()
             event.id = str(row["id"])
             event.created_at = row["created_at"]
             return event
 
-    def list_events(self, tenant_id: str, appointment_id: Optional[str] = None,
-                    patient_id: Optional[str] = None) -> list[AppointmentEvent]:
+    def list_events(
+        self, tenant_id: str, appointment_id: str | None = None, patient_id: str | None = None
+    ) -> list[AppointmentEvent]:
         sql = "SELECT * FROM appointment_events WHERE tenant_id = %s"
         params: list = [tenant_id]
         if appointment_id:
@@ -197,14 +261,22 @@ class PostgresRepository:
         sql += " ORDER BY created_at DESC"
         with self._conn(tenant_id) as cur:
             cur.execute(sql, params)
-            return [AppointmentEvent(id=str(r["id"]), tenant_id=str(r["tenant_id"]),
-                                     appointment_id=str(r["appointment_id"]),
-                                     patient_id=str(r["patient_id"]) if r["patient_id"] else None,
-                                     event_type=r["event_type"],
-                                     old_starts_at=r["old_starts_at"], new_starts_at=r["new_starts_at"],
-                                     actor=r["actor"], call_id=r["call_id"] or "",
-                                     metadata=r["metadata"] or {}, created_at=r["created_at"])
-                    for r in cur.fetchall()]
+            return [
+                AppointmentEvent(
+                    id=str(r["id"]),
+                    tenant_id=str(r["tenant_id"]),
+                    appointment_id=str(r["appointment_id"]),
+                    patient_id=str(r["patient_id"]) if r["patient_id"] else None,
+                    event_type=r["event_type"],
+                    old_starts_at=r["old_starts_at"],
+                    new_starts_at=r["new_starts_at"],
+                    actor=r["actor"],
+                    call_id=r["call_id"] or "",
+                    metadata=r["metadata"] or {},
+                    created_at=r["created_at"],
+                )
+                for r in cur.fetchall()
+            ]
 
     def add_call(self, call: CallRecord) -> CallRecord:
         with self._conn(call.tenant_id) as cur:
@@ -213,16 +285,31 @@ class PostgresRepository:
                      intent, outcome, turns, tokens_in, tokens_out, cost_inr, duration_s, summary,
                      recording_url, consent_at, consent_declined)
                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
-                (call.id, call.tenant_id, call.direction, call.from_number, call.patient_id,
-                 call.language, call.intent, call.outcome, call.turns, call.tokens_in,
-                 call.tokens_out, call.cost_inr, call.duration_s, call.summary,
-                 call.recording_url, call.consent_at, call.consent_declined),
+                (
+                    call.id,
+                    call.tenant_id,
+                    call.direction,
+                    call.from_number,
+                    call.patient_id,
+                    call.language,
+                    call.intent,
+                    call.outcome,
+                    call.turns,
+                    call.tokens_in,
+                    call.tokens_out,
+                    call.cost_inr,
+                    call.duration_s,
+                    call.summary,
+                    call.recording_url,
+                    call.consent_at,
+                    call.consent_declined,
+                ),
             )
             row = cur.fetchone()
             call.created_at = row["created_at"]
             return call
 
-    def get_call(self, call_id: str) -> Optional[CallRecord]:
+    def get_call(self, call_id: str) -> CallRecord | None:
         with self._conn() as cur:
             cur.execute("SELECT * FROM calls WHERE id = %s", (call_id,))
             row = cur.fetchone()
@@ -230,19 +317,34 @@ class PostgresRepository:
 
     @staticmethod
     def _call_row(r) -> CallRecord:
-        return CallRecord(id=r["id"], tenant_id=str(r["tenant_id"]), direction=r["direction"],
-                          from_number=r["from_number"] or "",
-                          patient_id=str(r["patient_id"]) if r["patient_id"] else None,
-                          language=r["language"], intent=r["intent"] or "",
-                          outcome=r["outcome"] or "", turns=r["turns"],
-                          tokens_in=r["tokens_in"], tokens_out=r["tokens_out"],
-                          cost_inr=float(r["cost_inr"]), duration_s=r["duration_s"],
-                          summary=r["summary"] or "", recording_url=r["recording_url"] or "",
-                          consent_at=r["consent_at"], consent_declined=r["consent_declined"],
-                          created_at=r["created_at"])
+        return CallRecord(
+            id=r["id"],
+            tenant_id=str(r["tenant_id"]),
+            direction=r["direction"],
+            from_number=r["from_number"] or "",
+            patient_id=str(r["patient_id"]) if r["patient_id"] else None,
+            language=r["language"],
+            intent=r["intent"] or "",
+            outcome=r["outcome"] or "",
+            turns=r["turns"],
+            tokens_in=r["tokens_in"],
+            tokens_out=r["tokens_out"],
+            cost_inr=float(r["cost_inr"]),
+            duration_s=r["duration_s"],
+            summary=r["summary"] or "",
+            recording_url=r["recording_url"] or "",
+            consent_at=r["consent_at"],
+            consent_declined=r["consent_declined"],
+            created_at=r["created_at"],
+        )
 
-    def list_calls(self, tenant_id: str, patient_id: Optional[str] = None,
-                   limit: int = 50, cursor: Optional[str] = None) -> list[CallRecord]:
+    def list_calls(
+        self,
+        tenant_id: str,
+        patient_id: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> list[CallRecord]:
         sql = "SELECT * FROM calls WHERE tenant_id = %s"
         params: list = [tenant_id]
         if patient_id:
@@ -258,7 +360,7 @@ class PostgresRepository:
             return [self._call_row(r) for r in cur.fetchall()]
 
     # ---- Idempotency ----
-    def get_idempotency(self, key: str) -> Optional[dict]:
+    def get_idempotency(self, key: str) -> dict | None:
         with self._conn() as cur:
             cur.execute("SELECT result FROM idempotency_keys WHERE key = %s", (key,))
             row = cur.fetchone()
@@ -267,38 +369,70 @@ class PostgresRepository:
     def set_idempotency(self, key: str, result: dict) -> None:
         with self._conn() as cur:
             import json
-            cur.execute("""INSERT INTO idempotency_keys (key, tenant_id, result)
+
+            cur.execute(
+                """INSERT INTO idempotency_keys (key, tenant_id, result)
                            VALUES (%s, %s, %s) ON CONFLICT (key) DO NOTHING""",
-                        (key, result.get("tenant_id", "00000000-0000-0000-0000-000000000000"),
-                         json.dumps(result)))
+                (
+                    key,
+                    result.get("tenant_id", "00000000-0000-0000-0000-000000000000"),
+                    json.dumps(result),
+                ),
+            )
 
     # ---- Row mappers ----
     @staticmethod
     def _tenant(r) -> Tenant:
-        return Tenant(id=str(r["id"]), name=r["name"], phone_number=r["phone_number"],
-                      timezone=r["timezone"], slot_minutes=r["slot_minutes"],
-                      languages=list(r["languages"] or ["hi", "en"]),
-                      agent_name=r["agent_name"], fallback_number=r["fallback_number"] or "",
-                      prompt_version=r["prompt_version"] or "v1")
+        return Tenant(
+            id=str(r["id"]),
+            name=r["name"],
+            phone_number=r["phone_number"],
+            timezone=r["timezone"],
+            slot_minutes=r["slot_minutes"],
+            languages=list(r["languages"] or ["hi", "en"]),
+            agent_name=r["agent_name"],
+            fallback_number=r["fallback_number"] or "",
+            prompt_version=r["prompt_version"] or "v1",
+        )
 
     @staticmethod
     def _doctor(r) -> Doctor:
-        return Doctor(id=str(r["id"]), tenant_id=str(r["tenant_id"]),
-                      name=r["name"], specialty=r["specialty"] or "", active=r["active"])
+        return Doctor(
+            id=str(r["id"]),
+            tenant_id=str(r["tenant_id"]),
+            name=r["name"],
+            specialty=r["specialty"] or "",
+            active=r["active"],
+        )
 
     @staticmethod
     def _patient(r) -> Patient:
-        return Patient(id=str(r["id"]), tenant_id=str(r["tenant_id"]), phone=r["phone"],
-                       name=r["name"] or "", preferred_lang=r["preferred_lang"] or "hi",
-                       consent_at=r["consent_at"], consent_declined=r["consent_declined"])
+        return Patient(
+            id=str(r["id"]),
+            tenant_id=str(r["tenant_id"]),
+            phone=r["phone"],
+            name=r["name"] or "",
+            preferred_lang=r["preferred_lang"] or "hi",
+            consent_at=r["consent_at"],
+            consent_declined=r["consent_declined"],
+        )
 
     @staticmethod
     def _appointment(r) -> Appointment:
-        return Appointment(id=str(r["id"]), tenant_id=str(r["tenant_id"]),
-                           doctor_id=str(r["doctor_id"]),
-                           patient_id=str(r["patient_id"]) if r["patient_id"] else None,
-                           patient_name=r["patient_name"], patient_phone=r["patient_phone"],
-                           starts_at=r["starts_at"], ends_at=r["ends_at"], status=r["status"],
-                           language=r["language"], source=r["source"], call_id=r["call_id"] or "",
-                           confirmation_code=r["confirmation_code"] or "",
-                           created_at=r["created_at"], updated_at=r["updated_at"])
+        return Appointment(
+            id=str(r["id"]),
+            tenant_id=str(r["tenant_id"]),
+            doctor_id=str(r["doctor_id"]),
+            patient_id=str(r["patient_id"]) if r["patient_id"] else None,
+            patient_name=r["patient_name"],
+            patient_phone=r["patient_phone"],
+            starts_at=r["starts_at"],
+            ends_at=r["ends_at"],
+            status=r["status"],
+            language=r["language"],
+            source=r["source"],
+            call_id=r["call_id"] or "",
+            confirmation_code=r["confirmation_code"] or "",
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+        )

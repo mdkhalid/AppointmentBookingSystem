@@ -3,9 +3,10 @@
 Token optimization: only the last 2 turns + slot object are ever sent to the LLM.
 PLACEHOLDER store — replace with Redis (Cluster) for multi-worker deployments.
 """
+
 import time
 from dataclasses import dataclass, field
-from typing import Optional, Protocol
+from typing import Protocol
 
 from .state_machine import State
 
@@ -24,13 +25,13 @@ class SessionState:
     token_budget: int = DEFAULT_TOKEN_BUDGET
     slots: dict = field(default_factory=dict)
     offered_slots: list[str] = field(default_factory=list)
-    selected_slot: Optional[str] = None
+    selected_slot: str | None = None
     confirmed: bool = False
     history: list[dict] = field(default_factory=list)  # {"r": "u"|"a", "t": "..."}
 
     def add_turn(self, role: str, text: str) -> None:
         self.history.append({"r": role, "t": text})
-        self.history = self.history[-(MAX_HISTORY_TURNS * 2):]
+        self.history = self.history[-(MAX_HISTORY_TURNS * 2) :]
 
     def compact_context(self) -> dict:
         """State sent to the LLM — never the full transcript."""
@@ -47,7 +48,7 @@ class SessionState:
 
 
 class SessionStore(Protocol):
-    def get(self, tenant_id: str, call_id: str) -> Optional[SessionState]: ...
+    def get(self, tenant_id: str, call_id: str) -> SessionState | None: ...
     def save(self, session: SessionState, ttl_s: int = 900) -> None: ...
     def delete(self, tenant_id: str, call_id: str) -> None: ...
 
@@ -58,7 +59,7 @@ class InMemorySessionStore:
     def __init__(self):
         self._data: dict[tuple[str, str], tuple[SessionState, float]] = {}
 
-    def get(self, tenant_id: str, call_id: str) -> Optional[SessionState]:
+    def get(self, tenant_id: str, call_id: str) -> SessionState | None:
         item = self._data.get((tenant_id, call_id))
         if not item:
             return None

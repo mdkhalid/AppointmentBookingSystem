@@ -77,7 +77,7 @@
    - Server validates extracted slots against DB; updates session state.
 5. **Availability** → When slots are complete, Booking API returns top 2–3 free slots.
 6. **Confirmation** → Agent speaks slots + asks "confirm?"; on yes, Booking API writes appointment in a transaction (row lock on slot).
-7. **Notification** → `booking.created` event → SMS/WhatsApp confirmation.
+7. **Notification** → `booking.created` event → SMS/WhatsApp confirmation (best-effort, non-blocking).
 8. **End** → `call.ended` event → one summarization LLM call → store call record (linked to patient by phone) + metrics.
 9. **History** → `booking.created` / `booking.cancelled` events append to `appointment_events`; dashboard and voice "my history" read from read replicas / Redis cache (never from the write path).
 

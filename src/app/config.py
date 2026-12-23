@@ -1,72 +1,133 @@
 """Runtime configuration.
 
 PLACEHOLDER VALUES ONLY — copy .env.example to .env locally and fill in real keys.
-.env is gitignored; never hardcode tokens or vendor choices here.
+`.env` is gitignored; never hardcode tokens or vendor choices here.
 """
+
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from dotenv import load_dotenv
+
+# Load `.env` from the working directory without overriding real environment vars.
+load_dotenv()
 
 
 def _env(name: str, default: str = "") -> str:
     return os.getenv(name, default)
 
 
+def _int_env(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw else default
+
+
 @dataclass
 class Settings:
     # ---- Provider selection (swap any vendor via .env, no code changes) ----
-    telephony_provider: str = _env("TELEPHONY_PROVIDER", "placeholder_twilio")
-    asr_provider: str = _env("ASR_PROVIDER", "placeholder_deepgram")
-    llm_provider: str = _env("LLM_PROVIDER", "placeholder_generic")
-    tts_provider: str = _env("TTS_PROVIDER", "placeholder_sarvam")
-    messaging_provider: str = _env("MESSAGING_PROVIDER", "placeholder_twilio")
+    telephony_provider: str = field(
+        default_factory=lambda: _env("TELEPHONY_PROVIDER", "placeholder_twilio")
+    )
+    asr_provider: str = field(default_factory=lambda: _env("ASR_PROVIDER", "placeholder_deepgram"))
+    llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "placeholder_generic"))
+    tts_provider: str = field(default_factory=lambda: _env("TTS_PROVIDER", "placeholder_sarvam"))
+    messaging_provider: str = field(
+        default_factory=lambda: _env("MESSAGING_PROVIDER", "placeholder_twilio")
+    )
 
     # ---- Generic LLM (works for any vendor you choose) ----
-    llm_api_format: str = _env("LLM_API_FORMAT", "openai_compatible")
-    llm_base_url: str = _env("LLM_BASE_URL")
-    llm_api_key: str = _env("LLM_API_KEY")
-    llm_model: str = _env("LLM_MODEL")
-    llm_fallback_model: str = _env("LLM_FALLBACK_MODEL")
-    llm_max_output_tokens: int = int(_env("LLM_MAX_OUTPUT_TOKENS", "160"))
+    llm_api_format: str = field(default_factory=lambda: _env("LLM_API_FORMAT", "openai_compatible"))
+    llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL"))
+    llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL"))
+    llm_fallback_model: str = field(default_factory=lambda: _env("LLM_FALLBACK_MODEL"))
+    llm_max_output_tokens: int = field(
+        default_factory=lambda: _int_env("LLM_MAX_OUTPUT_TOKENS", 160)
+    )
 
     # ---- Telephony (vendor-specific placeholders) ----
-    twilio_account_sid: str = _env("TWILIO_ACCOUNT_SID")
-    twilio_auth_token: str = _env("TWILIO_AUTH_TOKEN")
-    twilio_phone_number: str = _env("TWILIO_PHONE_NUMBER")
-    exotel_api_key: str = _env("EXOTEL_API_KEY")
-    exotel_api_token: str = _env("EXOTEL_API_TOKEN")
+    twilio_account_sid: str = field(default_factory=lambda: _env("TWILIO_ACCOUNT_SID"))
+    twilio_auth_token: str = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
+    twilio_phone_number: str = field(default_factory=lambda: _env("TWILIO_PHONE_NUMBER"))
+    exotel_api_key: str = field(default_factory=lambda: _env("EXOTEL_API_KEY"))
+    exotel_api_token: str = field(default_factory=lambda: _env("EXOTEL_API_TOKEN"))
+    exotel_sip_account_id: str = field(default_factory=lambda: _env("EXOTEL_SIP_ACCOUNT_ID"))
 
-    # ---- Speech ----
-    deepgram_api_key: str = _env("DEEPGRAM_API_KEY")
-    google_stt_api_key: str = _env("GOOGLE_STT_API_KEY")
-    sarvam_api_key: str = _env("SARVAM_API_KEY")
-    elevenlabs_api_key: str = _env("ELEVENLABS_API_KEY")
-    google_tts_api_key: str = _env("GOOGLE_TTS_API_KEY")
-    azure_speech_key: str = _env("AZURE_SPEECH_KEY")
-    azure_speech_region: str = _env("AZURE_SPEECH_REGION")
+    # ---- Speech-to-Text ----
+    asr_api_format: str = field(
+        default_factory=lambda: _env("ASR_API_FORMAT", "placeholder_deepgram")
+    )
+    asr_base_url: str = field(default_factory=lambda: _env("ASR_BASE_URL"))
+    asr_model: str = field(default_factory=lambda: _env("ASR_MODEL"))
+    asr_api_key: str = field(default_factory=lambda: _env("ASR_API_KEY"))
+    deepgram_api_key: str = field(default_factory=lambda: _env("DEEPGRAM_API_KEY"))
+    google_stt_api_key: str = field(default_factory=lambda: _env("GOOGLE_STT_API_KEY"))
+
+    # ---- Text-to-Speech ----
+    tts_api_format: str = field(
+        default_factory=lambda: _env("TTS_API_FORMAT", "placeholder_sarvam")
+    )
+    tts_base_url: str = field(default_factory=lambda: _env("TTS_BASE_URL"))
+    tts_model: str = field(default_factory=lambda: _env("TTS_MODEL", "sarvam-hindi"))
+    tts_api_key: str = field(default_factory=lambda: _env("TTS_API_KEY"))
+    sarvam_api_key: str = field(default_factory=lambda: _env("SARVAM_API_KEY"))
+    elevenlabs_api_key: str = field(default_factory=lambda: _env("ELEVENLABS_API_KEY"))
+    google_tts_api_key: str = field(default_factory=lambda: _env("GOOGLE_TTS_API_KEY"))
+    azure_speech_key: str = field(default_factory=lambda: _env("AZURE_SPEECH_KEY"))
+    azure_speech_region: str = field(default_factory=lambda: _env("AZURE_SPEECH_REGION"))
 
     # ---- Messaging ----
-    sms_auth_token: str = _env("SMS_AUTH_TOKEN")
-    sms_provider_base_url: str = _env("SMS_PROVIDER_BASE_URL")
-    whatsapp_access_token: str = _env("WHATSAPP_ACCESS_TOKEN")
-    whatsapp_phone_number_id: str = _env("WHATSAPP_PHONE_NUMBER_ID")
+    sms_auth_token: str = field(default_factory=lambda: _env("SMS_AUTH_TOKEN"))
+    sms_provider_base_url: str = field(default_factory=lambda: _env("SMS_PROVIDER_BASE_URL"))
+    whatsapp_access_token: str = field(default_factory=lambda: _env("WHATSAPP_ACCESS_TOKEN"))
+    whatsapp_phone_number_id: str = field(default_factory=lambda: _env("WHATSAPP_PHONE_NUMBER_ID"))
+    twilio_whatsapp_business_account_sid: str = field(
+        default_factory=lambda: _env("TWILIO_WHATSAPP_BUSINESS_ACCOUNT_SID")
+    )
+    twilio_whatsapp_messaging_service_sid: str = field(
+        default_factory=lambda: _env("TWILIO_WHATSAPP_MESSAGING_SERVICE_SID")
+    )
 
     # ---- Data ----
-    repository_backend: str = _env("REPOSITORY_BACKEND", "memory")  # memory | postgres
-    session_backend: str = _env("SESSION_BACKEND", "memory")        # memory | redis
-    database_url: str = _env("DATABASE_URL", "postgres://user:password@localhost:5432/clinica")
-    redis_url: str = _env("REDIS_URL", "redis://localhost:6379/0")
+    repository_backend: str = field(
+        default_factory=lambda: _env("REPOSITORY_BACKEND", "memory")
+    )  # memory | postgres
+    session_backend: str = field(
+        default_factory=lambda: _env("SESSION_BACKEND", "memory")
+    )  # memory | redis
+    database_url: str = field(
+        default_factory=lambda: _env(
+            "DATABASE_URL", "postgres://user:password@localhost:5432/clinica"
+        )
+    )
+    redis_url: str = field(default_factory=lambda: _env("REDIS_URL", "redis://localhost:6379/0"))
 
-    # ---- Webhook / public URL ----
-    webhook_signing_secret: str = _env("WEBHOOK_SIGNING_SECRET")
-    public_base_url: str = _env("PUBLIC_BASE_URL", "https://example.invalid")
+    # ---- Webhook / security / public URL ----
+    webhook_signing_secret: str = field(default_factory=lambda: _env("WEBHOOK_SIGNING_SECRET"))
+    public_base_url: str = field(
+        default_factory=lambda: _env("PUBLIC_BASE_URL", "https://example.invalid")
+    )
+    admin_api_token: str = field(default_factory=lambda: _env("ADMIN_API_TOKEN"))
+    jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET"))
 
     def missing(self) -> list[str]:
         """Return unset secret FIELD NAMES (never values) for startup checks."""
         sensitive = [
-            "llm_api_key", "twilio_auth_token", "exotel_api_token",
-            "deepgram_api_key", "sarvam_api_key", "elevenlabs_api_key",
-            "google_tts_api_key", "azure_speech_key", "sms_auth_token",
-            "whatsapp_access_token", "webhook_signing_secret",
+            "llm_api_key",
+            "twilio_auth_token",
+            "exotel_api_token",
+            "asr_api_key",
+            "deepgram_api_key",
+            "tts_api_key",
+            "sarvam_api_key",
+            "elevenlabs_api_key",
+            "google_tts_api_key",
+            "azure_speech_key",
+            "sms_auth_token",
+            "whatsapp_access_token",
+            "webhook_signing_secret",
+            "admin_api_token",
+            "jwt_secret",
         ]
         return [k for k in sensitive if not getattr(self, k)]
 

@@ -1,6 +1,7 @@
 """Request schemas (Pydantic v2)."""
+
 from datetime import datetime
-from typing import Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -12,7 +13,7 @@ class BookingCreate(BaseModel):
     patient_phone: str = Field(min_length=10, max_length=20)
     language: str = "hi"
     call_id: str = ""
-    idempotency_key: Optional[str] = None
+    idempotency_key: str | None = None
 
 
 class RescheduleRequest(BaseModel):
@@ -28,7 +29,7 @@ class CancelRequest(BaseModel):
 
 class CallCreate(BaseModel):
     tenant_id: str = "t_demo"
-    call_id: Optional[str] = None
+    call_id: str | None = None
     from_number: str = ""
     direction: str = "inbound"
     language: str = "hi"

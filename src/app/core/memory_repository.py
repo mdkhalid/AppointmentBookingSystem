@@ -3,18 +3,26 @@
 PLACEHOLDER persistence — replace with Postgres implementation (docs/05-lld.md §5.3).
 Enforces the same active-slot uniqueness constraint as the Postgres partial unique index.
 """
+
 import threading
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from .errors import SlotTakenError
-from .models import (Appointment, AppointmentEvent, Blackout, CallRecord,
-                     Doctor, Patient, Tenant, WorkingHours)
+from .models import (
+    Appointment,
+    AppointmentEvent,
+    Blackout,
+    CallRecord,
+    Doctor,
+    Patient,
+    Tenant,
+    WorkingHours,
+)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class InMemoryRepository:
@@ -31,11 +39,11 @@ class InMemoryRepository:
         self.idempotency: dict[str, dict] = {}
 
     # ---- Tenants ----
-    def get_tenant(self, tenant_id: str) -> Optional[Tenant]:
+    def get_tenant(self, tenant_id: str) -> Tenant | None:
         with self._lock:
             return self.tenants.get(tenant_id)
 
-    def get_tenant_by_number(self, phone_number: str) -> Optional[Tenant]:
+    def get_tenant_by_number(self, phone_number: str) -> Tenant | None:
         with self._lock:
             for t in self.tenants.values():
                 if t.phone_number == phone_number:
@@ -51,7 +59,7 @@ class InMemoryRepository:
         with self._lock:
             return [d for d in self.doctors.values() if d.tenant_id == tenant_id and d.active]
 
-    def get_doctor(self, tenant_id: str, doctor_id: str) -> Optional[Doctor]:
+    def get_doctor(self, tenant_id: str, doctor_id: str) -> Doctor | None:
         with self._lock:
             d = self.doctors.get(doctor_id)
             return d if d and d.tenant_id == tenant_id else None
@@ -62,12 +70,16 @@ class InMemoryRepository:
 
     def list_blackouts(self, tenant_id: str, start: datetime, end: datetime) -> list[Blackout]:
         with self._lock:
-            return [b for b in self.blackouts
-                    if b.tenant_id == tenant_id and b.starts_at < end and b.ends_at > start]
+            return [
+                b
+                for b in self.blackouts
+                if b.tenant_id == tenant_id and b.starts_at < end and b.ends_at > start
+            ]
 
     # ---- Patients ----
-    def get_or_create_patient(self, tenant_id: str, phone: str, name: str = "",
-                              preferred_lang: str = "hi") -> Patient:
+    def get_or_create_patient(
+        self, tenant_id: str, phone: str, name: str = "", preferred_lang: str = "hi"
+    ) -> Patient:
         with self._lock:
             for p in self.patients.values():
                 if p.tenant_id == tenant_id and p.phone == phone:
@@ -75,20 +87,25 @@ class InMemoryRepository:
                         p.name = name
                     return p
             pid = f"pat_{uuid.uuid4().hex[:10]}"
-            patient = Patient(id=pid, tenant_id=tenant_id, phone=phone,
-                              name=name, preferred_lang=preferred_lang)
+            patient = Patient(
+                id=pid, tenant_id=tenant_id, phone=phone, name=name, preferred_lang=preferred_lang
+            )
             self.patients[pid] = patient
             return patient
 
-    def get_patient(self, tenant_id: str, patient_id: str) -> Optional[Patient]:
+    def get_patient(self, tenant_id: str, patient_id: str) -> Patient | None:
         with self._lock:
             p = self.patients.get(patient_id)
             return p if p and p.tenant_id == tenant_id else None
 
     # ---- Appointments ----
-    def list_appointments(self, tenant_id: str, doctor_id: Optional[str] = None,
-                          start: Optional[datetime] = None,
-                          end: Optional[datetime] = None) -> list[Appointment]:
+    def list_appointments(
+        self,
+        tenant_id: str,
+        doctor_id: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[Appointment]:
         with self._lock:
             out = []
             for a in self.appointments.values():
@@ -103,7 +120,7 @@ class InMemoryRepository:
                 out.append(a)
             return sorted(out, key=lambda x: x.starts_at)
 
-    def get_appointment(self, tenant_id: str, appointment_id: str) -> Optional[Appointment]:
+    def get_appointment(self, tenant_id: str, appointment_id: str) -> Appointment | None:
         with self._lock:
             a = self.appointments.get(appointment_id)
             return a if a and a.tenant_id == tenant_id else None
@@ -112,10 +129,13 @@ class InMemoryRepository:
         with self._lock:
             if appointment.status == "confirmed":
                 for a in self.appointments.values():
-                    if (a.id != appointment.id and a.tenant_id == appointment.tenant_id
-                            and a.doctor_id == appointment.doctor_id
-                            and a.starts_at == appointment.starts_at
-                            and a.status == "confirmed"):
+                    if (
+                        a.id != appointment.id
+                        and a.tenant_id == appointment.tenant_id
+                        and a.doctor_id == appointment.doctor_id
+                        and a.starts_at == appointment.starts_at
+                        and a.status == "confirmed"
+                    ):
                         raise SlotTakenError("Slot is already booked")
             if not appointment.id:
                 appointment.id = f"ap_{uuid.uuid4().hex[:10]}"
@@ -134,14 +154,20 @@ class InMemoryRepository:
             self.events.append(event)
             return event
 
-    def list_events(self, tenant_id: str, appointment_id: Optional[str] = None,
-                    patient_id: Optional[str] = None) -> list[AppointmentEvent]:
+    def list_events(
+        self, tenant_id: str, appointment_id: str | None = None, patient_id: str | None = None
+    ) -> list[AppointmentEvent]:
         with self._lock:
             return sorted(
-                [e for e in self.events if e.tenant_id == tenant_id
-                 and (not appointment_id or e.appointment_id == appointment_id)
-                 and (not patient_id or e.patient_id == patient_id)],
-                key=lambda x: x.created_at or _now(), reverse=True,
+                [
+                    e
+                    for e in self.events
+                    if e.tenant_id == tenant_id
+                    and (not appointment_id or e.appointment_id == appointment_id)
+                    and (not patient_id or e.patient_id == patient_id)
+                ],
+                key=lambda x: x.created_at or _now(),
+                reverse=True,
             )
 
     def add_call(self, call: CallRecord) -> CallRecord:
@@ -151,22 +177,30 @@ class InMemoryRepository:
             self.calls[call.id] = call
             return call
 
-    def get_call(self, call_id: str) -> Optional[CallRecord]:
+    def get_call(self, call_id: str) -> CallRecord | None:
         with self._lock:
             return self.calls.get(call_id)
 
-    def list_calls(self, tenant_id: str, patient_id: Optional[str] = None,
-                   limit: int = 50, cursor: Optional[str] = None) -> list[CallRecord]:
+    def list_calls(
+        self,
+        tenant_id: str,
+        patient_id: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> list[CallRecord]:
         with self._lock:
-            rows = [c for c in self.calls.values()
-                    if c.tenant_id == tenant_id and (not patient_id or c.patient_id == patient_id)]
+            rows = [
+                c
+                for c in self.calls.values()
+                if c.tenant_id == tenant_id and (not patient_id or c.patient_id == patient_id)
+            ]
             rows.sort(key=lambda x: (x.created_at or _now(), x.id), reverse=True)
             if cursor:
                 rows = [c for c in rows if (c.created_at or _now()).isoformat() < cursor]
             return rows[:limit]
 
     # ---- Idempotency ----
-    def get_idempotency(self, key: str) -> Optional[dict]:
+    def get_idempotency(self, key: str) -> dict | None:
         with self._lock:
             return self.idempotency.get(key)
 
@@ -185,6 +219,13 @@ def seed_demo_clinic(repo: InMemoryRepository) -> Tenant:
     repo.doctors[d2.id] = d2
     for d in (d1, d2):
         for wd in range(5):  # Mon-Fri
-            repo.hours.append(WorkingHours(tenant_id=tenant.id, doctor_id=d.id,
-                                           weekday=wd, start_time="09:00", end_time="18:00"))
+            repo.hours.append(
+                WorkingHours(
+                    tenant_id=tenant.id,
+                    doctor_id=d.id,
+                    weekday=wd,
+                    start_time="09:00",
+                    end_time="18:00",
+                )
+            )
     return tenant

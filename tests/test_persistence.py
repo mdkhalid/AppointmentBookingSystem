@@ -1,5 +1,6 @@
 """Persistence adapter tests — fake Redis/psycopg clients, no servers required."""
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -30,9 +31,15 @@ class FakeRedis:
 def test_redis_session_roundtrip_and_ttl():
     client = FakeRedis()
     store = RedisSessionStore(client=client)
-    s = SessionState(call_id="ca_r1", tenant_id="t_demo", lang="hi",
-                     state=State.CONFIRM, turn=4, tokens_used=320,
-                     slots={"intent": "book", "date": "2026-12-23", "time": "16:00"})
+    s = SessionState(
+        call_id="ca_r1",
+        tenant_id="t_demo",
+        lang="hi",
+        state=State.CONFIRM,
+        turn=4,
+        tokens_used=320,
+        slots={"intent": "book", "date": "2026-12-23", "time": "16:00"},
+    )
     s.add_turn("u", "कल शाम 4 बजे")
     s.add_turn("a", "क्या बुक करूँ?")
     store.save(s, ttl_s=600)
@@ -87,14 +94,29 @@ class FakeConn:
 
 
 def test_postgres_repo_sets_tenant_context():
-    row = {"id": "11111111-1111-1111-1111-111111111111", "name": "Clinic",
-           "phone_number": "+912240000001", "timezone": "Asia/Kolkata",
-           "slot_minutes": 15, "languages": ["hi", "en"], "agent_name": "Sahayika",
-           "fallback_number": "", "prompt_version": "v1", "active": True}
+    row = {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "Clinic",
+        "phone_number": "+912240000001",
+        "timezone": "Asia/Kolkata",
+        "slot_minutes": 15,
+        "languages": ["hi", "en"],
+        "agent_name": "Sahayika",
+        "fallback_number": "",
+        "prompt_version": "v1",
+        "active": True,
+    }
     cur = FakeCursor(result=row)
     repo = PostgresRepository("postgres://fake", connect_fn=lambda: FakeConn(cur))
-    cur.result = [{"id": "22222222-2222-2222-2222-222222222222", "tenant_id": row["id"],
-                   "name": "Dr Sharma", "specialty": "General", "active": True}]
+    cur.result = [
+        {
+            "id": "22222222-2222-2222-2222-222222222222",
+            "tenant_id": row["id"],
+            "name": "Dr Sharma",
+            "specialty": "General",
+            "active": True,
+        }
+    ]
     doctors = repo.list_doctors(row["id"])
     assert doctors[0].name == "Dr Sharma"
     assert any("set_config('app.tenant_id'" in q for q, _ in cur.queries)
@@ -103,18 +125,31 @@ def test_postgres_repo_sets_tenant_context():
 def test_postgres_repo_maps_unique_violation_to_slot_taken():
     cur = FakeCursor(raise_msg="duplicate key value violates unique constraint uq_appt_active_slot")
     repo = PostgresRepository("postgres://fake", connect_fn=lambda: FakeConn(cur))
-    appt = Appointment(id="", tenant_id="t_demo", doctor_id="d_sharma",
-                       patient_name="राम", patient_phone="+919876543210",
-                       starts_at=datetime.now(timezone.utc),
-                       ends_at=datetime.now(timezone.utc))
+    appt = Appointment(
+        id="",
+        tenant_id="t_demo",
+        doctor_id="d_sharma",
+        patient_name="राम",
+        patient_phone="+919876543210",
+        starts_at=datetime.now(UTC),
+        ends_at=datetime.now(UTC),
+    )
     with pytest.raises(SlotTakenError):
         repo.save_appointment(appt)
 
 
 def test_schema_has_required_tables_constraints_and_rls():
-    sql = (Path(__file__).resolve().parents[1] / "src/app/db/schema.sql").read_text(encoding="utf-8")
-    for token in ("CREATE TABLE IF NOT EXISTS tenants", "CREATE TABLE IF NOT EXISTS patients",
-                  "CREATE TABLE IF NOT EXISTS appointments", "CREATE TABLE IF NOT EXISTS appointment_events",
-                  "CREATE TABLE IF NOT EXISTS calls", "uq_appt_active_slot",
-                  "ENABLE ROW LEVEL SECURITY", "PARTITION BY RANGE"):
+    sql = (Path(__file__).resolve().parents[1] / "src/app/db/schema.sql").read_text(
+        encoding="utf-8"
+    )
+    for token in (
+        "CREATE TABLE IF NOT EXISTS tenants",
+        "CREATE TABLE IF NOT EXISTS patients",
+        "CREATE TABLE IF NOT EXISTS appointments",
+        "CREATE TABLE IF NOT EXISTS appointment_events",
+        "CREATE TABLE IF NOT EXISTS calls",
+        "uq_appt_active_slot",
+        "ENABLE ROW LEVEL SECURITY",
+        "PARTITION BY RANGE",
+    ):
         assert token in sql

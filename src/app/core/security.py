@@ -3,13 +3,15 @@
 Supports `t=<unix_ts>,v1=<hex>` (Twilio-style) and plain hex signatures.
 Secret is loaded from .env (WEBHOOK_SIGNING_SECRET); never logged.
 """
+
 import hashlib
 import hmac
 import time
 
 
-def verify_hmac_signature(payload: bytes, signature: str, secret: str,
-                          tolerance_s: int = 300, now: float | None = None) -> bool:
+def verify_hmac_signature(
+    payload: bytes, signature: str, secret: str, tolerance_s: int = 300, now: float | None = None
+) -> bool:
     if not secret or not signature:
         return False
     now = now if now is not None else time.time()

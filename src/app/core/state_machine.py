@@ -2,10 +2,11 @@
 
 Deterministic states never call the LLM (token optimization).
 """
-from enum import Enum
+
+from enum import StrEnum
 
 
-class State(str, Enum):
+class State(StrEnum):
     IDLE = "IDLE"
     LANG_SELECT = "LANG_SELECT"
     GREETING = "GREETING"
@@ -31,7 +32,7 @@ def needs_llm(state: State) -> bool:
 
 def detect_language(transcript: str) -> str:
     """Script-based detection — 0 LLM tokens."""
-    if any("\u0900" <= ch <= "\u097F" for ch in transcript):
+    if any("\u0900" <= ch <= "\u097f" for ch in transcript):
         return "hi"
     return "en"
 

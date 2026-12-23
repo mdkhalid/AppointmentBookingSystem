@@ -1,5 +1,7 @@
 """Provider interfaces — swap vendors without touching orchestration code."""
-from typing import Protocol, AsyncIterator
+
+from collections.abc import AsyncIterator
+from typing import Protocol
 
 
 class TelephonyProvider(Protocol):
@@ -14,7 +16,9 @@ class ASRProvider(Protocol):
 
 
 class LLMProvider(Protocol):
-    async def extract_turn(self, system_prompt: str, compact_state: dict, transcript: str) -> dict: ...
+    async def extract_turn(
+        self, system_prompt: str, compact_state: dict, transcript: str
+    ) -> dict: ...
     async def summarize_call(self, compact_state: dict) -> str: ...
 
 

@@ -1,6 +1,6 @@
 """Turn orchestrator tests — use a fake LLM to verify deterministic token savings."""
+
 import asyncio
-from datetime import date, timedelta
 
 from src.app.core.booking import BookingService
 from src.app.core.memory_repository import InMemoryRepository, seed_demo_clinic
@@ -16,8 +16,7 @@ class FakeLLM:
 
     async def extract_turn(self, system_prompt, compact_state, transcript):
         self.calls.append(transcript)
-        return {"intent": self.intent, "slots": {},
-                "reply": "ठीक है, आगे बताएँ।", "need": "none"}
+        return {"intent": self.intent, "slots": {}, "reply": "ठीक है, आगे बताएँ।", "need": "none"}
 
 
 def _setup(llm=None, budget=2500):
@@ -26,8 +25,11 @@ def _setup(llm=None, budget=2500):
     sessions = InMemorySessionStore()
     svc = BookingService(repo)
     orch = TurnOrchestrator(llm or FakeLLM(), svc, repo, sessions, tenant)
-    sessions.save(SessionState(call_id="ca_t1", tenant_id=tenant.id,
-                               state=State.GREETING, token_budget=budget))
+    sessions.save(
+        SessionState(
+            call_id="ca_t1", tenant_id=tenant.id, state=State.GREETING, token_budget=budget
+        )
+    )
     return orch, repo, tenant, sessions
 
 
@@ -51,7 +53,6 @@ def test_greeting_faq_and_safety_use_zero_llm_tokens():
 def test_full_hindi_booking_flow():
     llm = FakeLLM("book")
     orch, repo, tenant, sessions = _setup(llm)
-    tomorrow = (date.today() + timedelta(days=1)).strftime("%d %B")
 
     r1 = run(orch.handle("ca_t1", "डॉक्टर शर्मा से कल शाम 4 बजे अपॉइंटमेंट चाहिए", "+919876543210"))
     assert r1.llm_called is True

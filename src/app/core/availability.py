@@ -1,6 +1,6 @@
 """Availability engine — builds, filters and ranks bookable slots (LLD §5.4.1)."""
-from datetime import date, datetime, time, timedelta, timezone
-from typing import Optional
+
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .models import Doctor, Slot, Tenant
@@ -14,7 +14,7 @@ def clinic_tz(name: str):
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, KeyError):
-        return _TZ_FALLBACK.get(name, timezone.utc)
+        return _TZ_FALLBACK.get(name, UTC)
 
 
 def now_local(tenant: Tenant) -> datetime:
@@ -52,7 +52,7 @@ def _make_label(slot_dt: datetime, doctor: Doctor, lang: str, today_local: date)
 
 
 def format_slot(slot_dt: datetime, doctor: Doctor, lang: str, today_local: date) -> Slot:
-    utc = slot_dt.astimezone(timezone.utc)
+    utc = slot_dt.astimezone(UTC)
     return Slot(
         starts_at=utc,
         doctor_id=doctor.id,
@@ -63,27 +63,37 @@ def format_slot(slot_dt: datetime, doctor: Doctor, lang: str, today_local: date)
     )
 
 
-def get_slots(repo: Repository, tenant: Tenant, day: date,
-              doctor_id: Optional[str] = None, preferred_time: Optional[str] = None,
-              lang: str = "hi", limit: int = 3) -> list[Slot]:
+def get_slots(
+    repo: Repository,
+    tenant: Tenant,
+    day: date,
+    doctor_id: str | None = None,
+    preferred_time: str | None = None,
+    lang: str = "hi",
+    limit: int = 3,
+) -> list[Slot]:
     """Return up to `limit` free slots ranked by proximity to preferred_time."""
     tz = clinic_tz(tenant.timezone)
     local_now = now_local(tenant)
     today_local = local_now.date()
 
-    doctors = ([repo.get_doctor(tenant.id, doctor_id)] if doctor_id else repo.list_doctors(tenant.id))
+    doctors = [repo.get_doctor(tenant.id, doctor_id)] if doctor_id else repo.list_doctors(tenant.id)
     doctors = [d for d in doctors if d is not None]
     if not doctors:
         return []
 
     hours = [h for h in repo.list_working_hours(tenant.id) if h.weekday == day.weekday()]
-    blackouts = repo.list_blackouts(tenant.id,
-                                    datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc),
-                                    datetime.combine(day, time.max, tzinfo=tz).astimezone(timezone.utc))
-    day_start = datetime.combine(day, time.min, tzinfo=tz).astimezone(timezone.utc)
-    booked = {(a.doctor_id, a.starts_at.astimezone(timezone.utc))
-              for a in repo.list_appointments(tenant.id, start=day_start)
-              if a.status == "confirmed"}
+    blackouts = repo.list_blackouts(
+        tenant.id,
+        datetime.combine(day, time.min, tzinfo=tz).astimezone(UTC),
+        datetime.combine(day, time.max, tzinfo=tz).astimezone(UTC),
+    )
+    day_start = datetime.combine(day, time.min, tzinfo=tz).astimezone(UTC)
+    booked = {
+        (a.doctor_id, a.starts_at.astimezone(UTC))
+        for a in repo.list_appointments(tenant.id, start=day_start)
+        if a.status == "confirmed"
+    }
 
     pref = _parse_hhmm(preferred_time) if preferred_time else None
     candidates: list[tuple[int, Slot]] = []
@@ -95,10 +105,15 @@ def get_slots(repo: Repository, tenant: Tenant, day: date,
             cur = datetime.combine(day, _parse_hhmm(h.start_time), tzinfo=tz)
             end = datetime.combine(day, _parse_hhmm(h.end_time), tzinfo=tz)
             while cur + step <= end:
-                utc = cur.astimezone(timezone.utc)
-                if utc > datetime.now(timezone.utc) and (doc.id, utc) not in booked and not any(
-                    b.starts_at <= utc < b.ends_at and (b.doctor_id is None or b.doctor_id == doc.id)
-                    for b in blackouts
+                utc = cur.astimezone(UTC)
+                if (
+                    utc > datetime.now(UTC)
+                    and (doc.id, utc) not in booked
+                    and not any(
+                        b.starts_at <= utc < b.ends_at
+                        and (b.doctor_id is None or b.doctor_id == doc.id)
+                        for b in blackouts
+                    )
                 ):
                     minutes = cur.hour * 60 + cur.minute
                     distance = abs(minutes - (pref.hour * 60 + pref.minute)) if pref else minutes

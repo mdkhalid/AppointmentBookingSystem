@@ -1,4 +1,5 @@
 """Webhook signature verification, tenant mapping and handoff tests."""
+
 import hashlib
 import hmac
 import time
@@ -47,17 +48,31 @@ def test_webhook_requires_signature_when_secret_set():
 
 def test_webhook_unknown_clinic_number_returns_404():
     client = TestClient(main.app)
-    r = client.post("/webhook/incoming", data={"CallSid": "ca_bad", "From": "+919876543210",
-                                               "To": "+910000000000"})
+    r = client.post(
+        "/webhook/incoming",
+        data={"CallSid": "ca_bad", "From": "+919876543210", "To": "+910000000000"},
+    )
     assert r.status_code == 404
 
 
 def test_handoff_endpoint_updates_call_record():
     client = TestClient(main.app)
-    client.post("/v1/calls", json={"tenant_id": "t_demo", "call_id": "ca_ho_1",
-                                   "from_number": "+919876543210", "language": "hi"})
-    r = client.post("/v1/calls/ca_ho_1/handoff", json={"reason": "explicit",
-                                                       "summary": "Caller wants Dr Sharma tomorrow"})
+    client.post(
+        "/v1/calls",
+        json={
+            "tenant_id": "t_demo",
+            "call_id": "ca_ho_1",
+            "from_number": "+919876543210",
+            "language": "hi",
+        },
+    )
+    r = client.post(
+        "/v1/calls/ca_ho_1/handoff",
+        json={"reason": "explicit", "summary": "Caller wants Dr Sharma tomorrow"},
+    )
     assert r.status_code == 200
     assert r.json()["outcome"] == "handoff" and "Dr Sharma" in r.json()["summary"]
-    assert r.status_code == 200 and client.get("/v1/calls", params={"tenant_id": "t_demo"}).status_code == 200
+    assert (
+        r.status_code == 200
+        and client.get("/v1/calls", params={"tenant_id": "t_demo"}).status_code == 200
+    )
