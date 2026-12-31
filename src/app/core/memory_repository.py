@@ -199,14 +199,18 @@ class InMemoryRepository:
                 rows = [c for c in rows if (c.created_at or _now()).isoformat() < cursor]
             return rows[:limit]
 
-    # ---- Idempotency ----
-    def get_idempotency(self, key: str) -> dict | None:
-        with self._lock:
-            return self.idempotency.get(key)
+    # ---- Idempotency (keyed by tenant + client key) ----
+    @staticmethod
+    def _idempotency_key(tenant_id: str, key: str) -> str:
+        return f"{tenant_id}:{key}"
 
-    def set_idempotency(self, key: str, result: dict) -> None:
+    def get_idempotency(self, tenant_id: str, key: str) -> dict | None:
         with self._lock:
-            self.idempotency[key] = result
+            return self.idempotency.get(self._idempotency_key(tenant_id, key))
+
+    def set_idempotency(self, tenant_id: str, key: str, result: dict) -> None:
+        with self._lock:
+            self.idempotency[self._idempotency_key(tenant_id, key)] = result
 
 
 def seed_demo_clinic(repo: InMemoryRepository) -> Tenant:

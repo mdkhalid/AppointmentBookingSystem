@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class BookingCreate(BaseModel):
-    tenant_id: str = "t_demo"
+    tenant_id: str | None = None
     doctor_id: str
     starts_at: datetime
     patient_name: str = Field(min_length=1, max_length=120)
@@ -28,7 +28,7 @@ class CancelRequest(BaseModel):
 
 
 class CallCreate(BaseModel):
-    tenant_id: str = "t_demo"
+    tenant_id: str | None = None
     call_id: str | None = None
     from_number: str = ""
     direction: str = "inbound"

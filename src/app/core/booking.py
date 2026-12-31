@@ -74,7 +74,7 @@ class BookingService:
         if not tenant:
             raise NotFoundError("Tenant not found")
         if idempotency_key:
-            cached = self.repo.get_idempotency(idempotency_key)
+            cached = self.repo.get_idempotency(tenant_id, idempotency_key)
             if cached:
                 return cached
 
@@ -120,7 +120,7 @@ class BookingService:
             "language": appt.language,
         }
         if idempotency_key:
-            self.repo.set_idempotency(idempotency_key, result)
+            self.repo.set_idempotency(tenant_id, idempotency_key, result)
         return result
 
     def reschedule(

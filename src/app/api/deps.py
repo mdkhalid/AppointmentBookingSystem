@@ -6,6 +6,7 @@ SESSION_BACKEND=memory|redis
 
 from ..config import settings
 from ..core.booking import BookingService
+from ..core.errors import NotFoundError
 from ..core.memory_repository import InMemoryRepository, seed_demo_clinic
 from ..core.orchestrator import TurnOrchestrator
 from ..core.repository import Repository
@@ -41,9 +42,7 @@ _repo: Repository = _build_repo()
 _booking = BookingService(_repo)
 _sessions: SessionStore = _build_sessions()
 _tenant = _repo.get_tenant("t_demo") or (_repo.list_tenants() or [None])[0]
-_orchestrator = (
-    TurnOrchestrator(get_llm(), _booking, _repo, _sessions, _tenant) if _tenant else None
-)
+_orchestrators: dict[str, TurnOrchestrator] = {}
 
 
 def get_repo() -> Repository:
@@ -62,7 +61,23 @@ def get_messaging() -> MessagingProvider:
     return get_messaging_provider()
 
 
+def get_orchestrator_for(tenant_id: str) -> TurnOrchestrator:
+    """Return the orchestrator for a tenant, creating it lazily per tenant."""
+    tenant = _repo.get_tenant(tenant_id)
+    if not tenant:
+        raise NotFoundError("Tenant not found")
+    orchestrator = _orchestrators.get(tenant_id)
+    if orchestrator is None:
+        orchestrator = TurnOrchestrator(get_llm(), _booking, _repo, _sessions, tenant)
+        _orchestrators[tenant_id] = orchestrator
+    else:
+        # Keep tenant config (agent name, prompts) fresh after admin updates.
+        orchestrator.tenant = tenant
+    return orchestrator
+
+
 def get_orchestrator() -> TurnOrchestrator:
-    if _orchestrator is None:
+    """Default-tenant orchestrator kept for backwards compatibility."""
+    if _tenant is None:
         raise RuntimeError("No tenant configured")
-    return _orchestrator
+    return get_orchestrator_for(_tenant.id)

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
 
+from .api.auth import authenticate_ws_token
 from .api.deps import get_repo
 from .api.routes import router as api_router
 from .config import settings
@@ -45,7 +46,11 @@ messaging = get_messaging()
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "unset_secrets": settings.missing()}  # names only, never values
+    return {
+        "status": "ok",
+        "auth_required": settings.auth_required,
+        "unset_secrets": settings.missing(),  # names only, never values
+    }
 
 
 @app.post("/webhook/incoming")
@@ -98,9 +103,14 @@ async def call_stream(websocket: WebSocket, call_id: str):
 
     Vendor-agnostic: swap ASR/TTS adapters via .env; the rest of the pipeline
     (orchestrator, session store, HMAC webhook) requires no code changes.
+    When auth is enabled, pass the bearer token as `?token=<jwt>`.
     """
+    principal = authenticate_ws_token(websocket.query_params.get("token"))
+    if principal is None:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
-    session = SessionState(call_id=call_id, tenant_id="t_demo")
+    session = SessionState(call_id=call_id, tenant_id=principal.tenant_id or "t_demo")
     asr = get_asr()
     tts = get_tts()
     try:

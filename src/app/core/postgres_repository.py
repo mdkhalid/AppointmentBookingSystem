@@ -38,7 +38,15 @@ class PostgresRepository:
             self._connect_fn = lambda: psycopg.connect(conninfo, row_factory=dict_row)
 
     @contextmanager
-    def _conn(self, tenant_id: str | None = None):
+    def _conn(self, tenant_id: str | None = None, cross_tenant: bool = False):
+        """Open a transaction with tenant RLS context set.
+
+        `tenant_id` sets `app.tenant_id` so row-level security policies in
+        `db/schema.sql` scope every statement. `cross_tenant=True` sets
+        `app.bypass_rls` for the few explicit lookups that happen before a
+        tenant is known (phone-number routing, platform admin listings,
+        globally-addressed call/idempotency lookups).
+        """
         conn = self._connect_fn()
         try:
             with conn:
@@ -47,19 +55,22 @@ class PostgresRepository:
                         cur.execute(
                             "SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),)
                         )
+                    if cross_tenant:
+                        cur.execute("SELECT set_config('app.bypass_rls', 'on', true)")
                     yield cur
         finally:
             conn.close()
 
     # ---- Tenants ----
     def get_tenant(self, tenant_id: str) -> Tenant | None:
-        with self._conn() as cur:
+        with self._conn(tenant_id) as cur:
             cur.execute("SELECT * FROM tenants WHERE id = %s AND active = true", (tenant_id,))
             row = cur.fetchone()
             return self._tenant(row) if row else None
 
     def get_tenant_by_number(self, phone_number: str) -> Tenant | None:
-        with self._conn() as cur:
+        # Routing happens before the tenant is known.
+        with self._conn(cross_tenant=True) as cur:
             cur.execute(
                 "SELECT * FROM tenants WHERE phone_number = %s AND active = true", (phone_number,)
             )
@@ -67,7 +78,8 @@ class PostgresRepository:
             return self._tenant(row) if row else None
 
     def list_tenants(self) -> list[Tenant]:
-        with self._conn() as cur:
+        # Platform-admin view; tenant-bound API callers filter to their own tenant.
+        with self._conn(cross_tenant=True) as cur:
             cur.execute("SELECT * FROM tenants WHERE active = true ORDER BY name")
             return [self._tenant(r) for r in cur.fetchall()]
 
@@ -310,7 +322,8 @@ class PostgresRepository:
             return call
 
     def get_call(self, call_id: str) -> CallRecord | None:
-        with self._conn() as cur:
+        # Call IDs are globally unique; API routes verify tenant ownership after fetch.
+        with self._conn(cross_tenant=True) as cur:
             cur.execute("SELECT * FROM calls WHERE id = %s", (call_id,))
             row = cur.fetchone()
             return self._call_row(row) if row else None
@@ -359,25 +372,28 @@ class PostgresRepository:
             cur.execute(sql, params)
             return [self._call_row(r) for r in cur.fetchall()]
 
-    # ---- Idempotency ----
-    def get_idempotency(self, key: str) -> dict | None:
-        with self._conn() as cur:
-            cur.execute("SELECT result FROM idempotency_keys WHERE key = %s", (key,))
+    # ---- Idempotency (tenant-scoped; DB key is namespaced to keep the PK global) ----
+    @staticmethod
+    def _idempotency_key(tenant_id: str, key: str) -> str:
+        return f"{tenant_id}:{key}"
+
+    def get_idempotency(self, tenant_id: str, key: str) -> dict | None:
+        with self._conn(tenant_id) as cur:
+            cur.execute(
+                "SELECT result FROM idempotency_keys WHERE tenant_id = %s AND key = %s",
+                (tenant_id, self._idempotency_key(tenant_id, key)),
+            )
             row = cur.fetchone()
             return row["result"] if row else None
 
-    def set_idempotency(self, key: str, result: dict) -> None:
-        with self._conn() as cur:
+    def set_idempotency(self, tenant_id: str, key: str, result: dict) -> None:
+        with self._conn(tenant_id) as cur:
             import json
 
             cur.execute(
                 """INSERT INTO idempotency_keys (key, tenant_id, result)
                            VALUES (%s, %s, %s) ON CONFLICT (key) DO NOTHING""",
-                (
-                    key,
-                    result.get("tenant_id", "00000000-0000-0000-0000-000000000000"),
-                    json.dumps(result),
-                ),
+                (self._idempotency_key(tenant_id, key), tenant_id, json.dumps(result)),
             )
 
     # ---- Row mappers ----

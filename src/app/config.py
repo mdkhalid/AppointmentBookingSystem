@@ -103,12 +103,26 @@ class Settings:
     redis_url: str = field(default_factory=lambda: _env("REDIS_URL", "redis://localhost:6379/0"))
 
     # ---- Webhook / security / public URL ----
+    app_env: str = field(default_factory=lambda: _env("APP_ENV", "development"))
     webhook_signing_secret: str = field(default_factory=lambda: _env("WEBHOOK_SIGNING_SECRET"))
     public_base_url: str = field(
         default_factory=lambda: _env("PUBLIC_BASE_URL", "https://example.invalid")
     )
     admin_api_token: str = field(default_factory=lambda: _env("ADMIN_API_TOKEN"))
     jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET"))
+
+    @property
+    def auth_configured(self) -> bool:
+        return bool(self.admin_api_token or self.jwt_secret)
+
+    @property
+    def production(self) -> bool:
+        return self.app_env.strip().lower() in {"prod", "production"}
+
+    @property
+    def auth_required(self) -> bool:
+        """Production always requires auth; local dev enforces it once configured."""
+        return self.production or self.auth_configured
 
     def missing(self) -> list[str]:
         """Return unset secret FIELD NAMES (never values) for startup checks."""

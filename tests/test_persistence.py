@@ -120,6 +120,50 @@ def test_postgres_repo_sets_tenant_context():
     doctors = repo.list_doctors(row["id"])
     assert doctors[0].name == "Dr Sharma"
     assert any("set_config('app.tenant_id'" in q for q, _ in cur.queries)
+    assert not any("app.bypass_rls" in q for q, _ in cur.queries)
+
+
+def test_postgres_repo_cross_tenant_lookups_set_bypass_flag():
+    row = {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "name": "Clinic",
+        "phone_number": "+912240000001",
+        "timezone": "Asia/Kolkata",
+        "slot_minutes": 15,
+        "languages": ["hi", "en"],
+        "agent_name": "Sahayika",
+        "fallback_number": "",
+        "prompt_version": "v1",
+        "active": True,
+    }
+    cur = FakeCursor(result=row)
+    repo = PostgresRepository("postgres://fake", connect_fn=lambda: FakeConn(cur))
+
+    assert repo.get_tenant_by_number("+912240000001").name == "Clinic"
+    assert any("app.bypass_rls" in q for q, _ in cur.queries)
+
+    cur.queries.clear()
+    cur.result = [row]
+    assert [t.id for t in repo.list_tenants()] == [row["id"]]
+    assert any("app.bypass_rls" in q for q, _ in cur.queries)
+
+
+def test_postgres_repo_idempotency_is_tenant_scoped():
+    cur = FakeCursor(result=None)
+    repo = PostgresRepository("postgres://fake", connect_fn=lambda: FakeConn(cur))
+    repo.set_idempotency("t_demo", "idem-1", {"appointment_id": "ap_1"})
+
+    queries = [(q, params) for q, params in cur.queries if "idempotency_keys" in q]
+    assert queries
+    sql, params = queries[0]
+    assert "INSERT INTO idempotency_keys" in sql
+    assert params[0] == "t_demo:idem-1" and params[1] == "t_demo"
+    assert any("set_config('app.tenant_id'" in q for q, _ in cur.queries)
+
+    cur.queries.clear()
+    repo.get_idempotency("t_demo", "idem-1")
+    select = [(q, params) for q, params in cur.queries if "SELECT result" in q]
+    assert select and select[0][1] == ("t_demo", "t_demo:idem-1")
 
 
 def test_postgres_repo_maps_unique_violation_to_slot_taken():
@@ -150,6 +194,9 @@ def test_schema_has_required_tables_constraints_and_rls():
         "CREATE TABLE IF NOT EXISTS calls",
         "uq_appt_active_slot",
         "ENABLE ROW LEVEL SECURITY",
+        "CREATE POLICY tenant_isolation ON tenants",
+        "CREATE POLICY tenant_isolation ON calls",
+        "current_setting('app.bypass_rls'",
         "PARTITION BY RANGE",
     ):
         assert token in sql

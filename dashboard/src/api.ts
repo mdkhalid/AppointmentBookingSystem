@@ -27,9 +27,27 @@ export interface Tenant {
   slot_minutes: number; agent_name: string; languages: string[]; fallback_number?: string;
 }
 
+const TOKEN_KEY = 'clinica_api_token';
+
+export function getApiToken(): string {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+}
+
+export function setApiToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* storage unavailable */ }
+}
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getApiToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+}
+
 async function get<T>(path: string, params?: Record<string, string>): Promise<T> {
   const qs = params ? '?' + new URLSearchParams(params).toString() : '';
-  const res = await fetch(`/v1${path}${qs}`);
+  const res = await fetch(`/v1${path}${qs}`, { headers: authHeaders() });
   if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
   return res.json() as Promise<T>;
 }
@@ -45,7 +63,8 @@ export const api = {
     get<{ slots: Slot[] }>('/availability', { tenant_id, lang }),
   updateConfig: async (tenant_id: string, patch: Record<string, unknown>) => {
     const res = await fetch(`/v1/tenants/${tenant_id}/config`, {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+      method: 'PATCH', headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(patch),
     });
     if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
     return res.json();

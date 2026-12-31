@@ -75,7 +75,7 @@ Required before any deployment: create `.env` locally from a safe template (`.en
 ## Local development (placeholders only)
 
 ```bash
-python -m pytest -q                          # 56 tests, no external APIs needed
+python -m pytest -q                          # tests, no external APIs needed
 python -m ruff check src tests               # lint + import/style checks
 python -m uvicorn src.app.main:app --reload  # http://127.0.0.1:8000/docs
 ```
@@ -87,6 +87,20 @@ in-memory repository. Try `GET /v1/availability`, `POST /v1/turn`, `POST /v1/app
 Progress is tracked in [TRACKER.md](TRACKER.md).
 
 Admin dashboard (React/TS, bilingual): `cd dashboard && npm install && npm run dev` → http://127.0.0.1:5173.
+
+## API auth & tenant isolation
+
+- **Local dev**: with neither `JWT_SECRET` nor `ADMIN_API_TOKEN` set and `APP_ENV=development`, auth is off so the demo dashboard and tests work immediately.
+- **Enforced**: as soon as either secret is set (or `APP_ENV=production`), every `/v1/*` route needs `Authorization: Bearer <token>`. Production with no auth secret refuses protected routes with `503`.
+- **Platform admin**: send `ADMIN_API_TOKEN` directly — full access across all tenants.
+- **Clinic staff**: issue a tenant-scoped HS256 JWT signed with `JWT_SECRET`:
+  ```bash
+  python -m src.app.issue_jwt --tenant t_demo --role admin --subject staff@clinic
+  ```
+  Roles: `agent` (availability, appointments, calls/handoffs), `manager` (+ analytics, patient history), `admin` (+ tenant config, reminder runs). Tokens default to an 8h lifetime (`--ttl` seconds).
+- **Isolation**: tenant-bound tokens always resolve to their own tenant — naming another tenant in a query/body/path returns `403`, and another tenant's call IDs return `404`. `GET /v1/tenants` lists only the caller's tenant for staff tokens, all tenants for platform admin. Idempotency keys are scoped per tenant; Postgres row-level security policies live in `src/app/db/schema.sql`.
+- **Telephony WebSocket**: `/ws/call/{call_id}?token=<jwt>` when auth is enabled.
+- **Dashboard**: paste a staff/admin token in *Settings → Staff / Admin API Token → Save Token* (kept in browser localStorage, sent as Bearer).
 
 ## Provider-agnostic by design
 

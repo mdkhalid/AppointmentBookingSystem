@@ -132,12 +132,119 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
 );
 
 -- Row-level security for tenant isolation (doc 05 §5.3)
+-- Every query runs in a transaction where the app sets `app.tenant_id`
+-- (see PostgresRepository._conn). `app.bypass_rls='on'` is only used for
+-- explicit cross-tenant lookups: phone-number routing, platform-admin tenant
+-- listings, and globally-addressed call/idempotency lookup. RLS is enforced
+-- for the non-owner application role used in production.
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE doctors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE working_hours ENABLE ROW LEVEL SECURITY;
+ALTER TABLE blackouts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE patients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE appointments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE appointment_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE calls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE idempotency_keys ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON tenants;
+CREATE POLICY tenant_isolation ON tenants
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON doctors;
+CREATE POLICY tenant_isolation ON doctors
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON working_hours;
+CREATE POLICY tenant_isolation ON working_hours
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON blackouts;
+CREATE POLICY tenant_isolation ON blackouts
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON patients;
+CREATE POLICY tenant_isolation ON patients
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON appointments;
+CREATE POLICY tenant_isolation ON appointments
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON appointment_events;
+CREATE POLICY tenant_isolation ON appointment_events
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON calls;
+CREATE POLICY tenant_isolation ON calls
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
+
+DROP POLICY IF EXISTS tenant_isolation ON idempotency_keys;
+CREATE POLICY tenant_isolation ON idempotency_keys
+  USING (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  )
+  WITH CHECK (
+    current_setting('app.bypass_rls', true) = 'on'
+    OR tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+  );
 
 -- Monthly partitioning for high-volume history (doc 10 §10.6) can be applied
 -- before production rollout:

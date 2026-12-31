@@ -401,7 +401,13 @@ Prompt changes are versioned and rolled out per tenant; never hot-edited in code
 ## 5.10 Security details
 
 - Inbound auth: validate provider signature (Twilio `X-Twilio-Signature`).
-- Tenant context set on every DB connection via `SET app.tenant_id`.
+- API auth: every `/v1/*` route requires `Authorization: Bearer <token>` once `JWT_SECRET` or `ADMIN_API_TOKEN` is configured (and always in `APP_ENV=production`, which returns 503 if no auth secret is set). Local dev with neither secret stays open for the demo dashboard/tests.
+  - `ADMIN_API_TOKEN` = platform admin (cross-tenant).
+  - `JWT_SECRET` signs short-lived HS256 staff tokens carrying `tenant_id` + role (`agent` < `manager` < `admin`); issued via `python -m src.app.issue_jwt`. `platform_admin` can never be claimed by a JWT.
+  - Roles: `agent` = availability, appointments, calls/handoffs; `manager` = + analytics and patient history; `admin` = + tenant config and reminder runs.
+  - Tenant-bound tokens are pinned to their own tenant (query/body/path mismatch → 403; cross-tenant call IDs → 404). `GET /v1/tenants` returns only the caller's tenant for staff tokens, all tenants for platform admin.
+  - Telephony WebSocket `/ws/call/{call_id}?token=<jwt>` requires the same bearer token when auth is enabled.
+- Tenant context set on every DB transaction via `set_config('app.tenant_id', ...)`. `src/app/db/schema.sql` defines RLS policies on all tenant tables; `app.bypass_rls` is set only for explicit cross-tenant lookups (phone-number routing, platform-admin listings, globally-addressed call/idempotency lookups).
 - PII fields encrypted at rest (patient_phone, name) via app-level or DB column encryption.
 - Call recordings in object storage with lifecycle policy (e.g., 30-day retention).
 - Consent record stored in `calls.consent_at` before collecting name/phone.

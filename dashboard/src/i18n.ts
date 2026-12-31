@@ -18,6 +18,7 @@ const copy = {
     fallback: 'Human Fallback Number', clinicName: 'Clinic', refresh: 'Refresh',
     loading: 'Loading…', error: 'Error', noData: 'No records yet.',
     listen: 'Listen / Take over (placeholder)',
+    apiToken: 'Staff / Admin API Token', saveToken: 'Save Token',
   },
   hi: {
     title: 'ClinicAI एडमिन', subtitle: 'वॉइस एजेंट और अपॉइंटमेंट नियंत्रण',
@@ -36,6 +37,7 @@ const copy = {
     fallback: 'मानव सहायता नंबर', clinicName: 'क्लिनिक', refresh: 'रिफ़्रेश',
     loading: 'लोड हो रहा है…', error: 'त्रुटि', noData: 'अभी कोई रिकॉर्ड नहीं।',
     listen: 'सुनें / कॉल लें (प्लेसहोल्डर)',
+    apiToken: 'स्टाफ़ / एडमिन एपीआई टोकन', saveToken: 'टोकन सहेजें',
   },
 } as const;
 

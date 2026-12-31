@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Appointment, type CallRecord, type HistoryEvent,
+import { api, getApiToken, setApiToken, type Appointment, type CallRecord, type HistoryEvent,
          type Overview, type PatientHistory, type Tenant } from './api';
 import { t, type Lang } from './i18n';
 
@@ -17,6 +17,7 @@ export default function App() {
   const [phone, setPhone] = useState('+919876543210');
   const [history, setHistory] = useState<PatientHistory | null>(null);
   const [config, setConfig] = useState({ agent_name: 'Sahayika', slot_minutes: 15, fallback_number: '' });
+  const [apiToken, setApiTokenValue] = useState(getApiToken());
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -51,6 +52,11 @@ export default function App() {
     setError('');
     try { await api.updateConfig(TENANT, config); await refresh(); }
     catch (e) { setError(String(e)); }
+  }
+
+  function saveToken() {
+    setApiToken(apiToken.trim());
+    void refresh();
   }
 
   const nav: Array<[Panel, Parameters<typeof t>[1]]> = [
@@ -201,6 +207,14 @@ export default function App() {
           </div>
           <div className="row" style={{ marginTop: 16 }}>
             <button className="btn" onClick={() => void saveConfig()}>{tr('save')}</button>
+          </div>
+          <div className="form-grid" style={{ marginTop: 24 }}>
+            <label>{tr('apiToken')}<input type="password" value={apiToken}
+              onChange={e => setApiTokenValue(e.target.value)}
+              placeholder="Bearer token (not needed in local dev without secrets)" /></label>
+          </div>
+          <div className="row" style={{ marginTop: 16 }}>
+            <button className="btn secondary" onClick={saveToken}>{tr('saveToken')}</button>
           </div>
         </div>}
       </main>
