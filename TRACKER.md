@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: `1fd8472`
+**Last updated**: `f2acc9f`
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -35,7 +35,7 @@
 | P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | 1fd8472 | 89 tests passing (domain, API, orchestrator, persistence, security, providers, telephony, reminders, scheduler, auth) |
+| P1-9 | Unit + API test suite | [x] | f2acc9f | 92 tests passing (domain, API, orchestrator, persistence, security, providers, telephony, reminders, scheduler, auth) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -51,7 +51,7 @@
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P2-1 | Tenant isolation + auth | [x] | 99bd6e8 | `api/auth.py`, HS256 staff JWTs (`python -m src.app.issue_jwt`), `ADMIN_API_TOKEN` platform admin, RBAC (agent/manager/admin), tenant resolution on every route, WS token, per-tenant idempotency, Postgres RLS policies |
-| P2-2 | Reschedule / cancel APIs + voice flow | [~] | 12d7e59 | Reschedule/cancel APIs + events done; voice flow depends on placeholder ASR/TTS/LLM adapters |
+| P2-2 | Reschedule / cancel APIs + voice flow | [x] | f2acc9f | Reschedule/cancel APIs + events done; orchestrator detects reschedule/cancel intents deterministically (hi/en), finds the caller's next confirmed appointment, confirms and executes reschedule/cancel with 0 LLM tokens; date tokens no longer parsed as times |
 | P2-3 | Patient call history + appointment history + events | [x] | 48f98d5 | `/v1/history`, patient endpoints, dashboard Patient Lookup panel |
 | P2-4 | Admin dashboard web UI (React/TS) | [x] | c76cb29 | `dashboard/`, bilingual hi/en, 8 panels, Vite build verified |
 
@@ -87,13 +87,14 @@
 | e9546d1 | feat(providers): real HTTP adapters for LLM, Sarvam ASR/TTS and Twilio messaging |
 | e399ea3 | feat(telephony): real Twilio TwiML/REST adapter, WebSocket orchestrator pipeline and calls upsert |
 | 1fd8472 | feat(reminders): deduped reminder delivery and in-process scheduler |
+| f2acc9f | feat(voice): reschedule/cancel intents in orchestrator and date-safe time parsing |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` — compare Sarvam AI / Deepgram / OpenAI / Google options
 2. Sign up for free tiers on chosen platforms (recommended: Sarvam AI ASR, OpenAI GPT-4o-mini LLM, Sarvam AI TTS, Twilio SMS/WhatsApp)
 3. Fill `.env` with your keys (gitignored, never commit real values) and switch `*_PROVIDER` selectors to the real adapters (`openai`, `sarvam_ai`, `twilio`)
 4. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
-5. Add analytics patient portal and voice reschedule/cancel flow.
+5. Add analytics patient portal (`P3-2`).
 6. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
 7. Twilio Media Streams protocol handling (base64 mulaw frames), VAD/turn-taking, recordings, true streaming ASR/TTS, and an Exotel adapter.
 
@@ -117,6 +118,7 @@
 - `/ws/call/{call_id}` now routes audio through ASR → per-tenant orchestrator → TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
 - Postgres `add_call` is now an upsert (`ON CONFLICT (id) DO UPDATE`) so call/handoff updates persist; 85 tests passing
 - Reminders: each appointment is reminded once per window (tenant-scoped idempotency key); new `src/app/scheduler.py` sweeps all active tenants and starts automatically with `REMINDER_SCHEDULER_ENABLED=true` via FastAPI lifespan; 89 tests passing
+- Voice reschedule/cancel: orchestrator detects reschedule/cancel requests deterministically (Hindi/English + LLM fallback intent), locates the caller's next confirmed appointment, reads back the time/doctor, and cancels or rebooks on "yes"/"haan" with 0 extra LLM tokens; already-cancelled reschedule targets fall back to lookup; `parse_time` ignores numeric date tokens; 92 tests passing
 
 ## Recommended stack (cost + quality)
 - ASR: Sarvam AI (best Hindi + Hinglish, lowest India cost)
