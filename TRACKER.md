@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: `99bd6e8`
+**Last updated**: `e9546d1`
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -35,16 +35,16 @@
 | P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | 99bd6e8 | 69 tests passing (domain, API, orchestrator, persistence, security, providers, reminders, auth) |
+| P1-9 | Unit + API test suite | [x] | e9546d1 | 79 tests passing (domain, API, orchestrator, persistence, security, providers, reminders, auth) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P1-10 | Telephony webhook + WebSocket audio | [~] | Commit M | HMAC webhook, tenant lookup, call records, handoff + `/ws/call/{id}` route wired; audio/ASR/TTS adapters are still placeholders (no live media stream) |
-| P1-11 | ASR streaming + VAD | [~] | Commit J | `sarvam_ai` adapter registered in factory; streaming/VAD remains placeholder (`PLACEHOLDER_SARVAM_TRANSCRIPT`) |
-| P1-12 | LLM adapter + JSON schema validation | [ ] | — | Placeholder in `providers/llm.py`; `openai` adapter builds request payload but HTTP call + JSON validation not wired |
-| P1-13 | TTS streaming | [~] | Commit K | `sarvam_ai` TTS adapter registered in factory; synthesis is placeholder (`b"PLACEHOLDER_SARVAM_TTS_AUDIO"`) |
-| P1-14 | SMS/WhatsApp confirmations | [~] | — | Placeholder in `providers/messaging.py`; `twilio` adapter registered but REST calls not wired |
+| P1-11 | ASR streaming + VAD | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP multipart calls (10 MB cap, `hi-IN`/`en-IN`); true WebSocket streaming + VAD still pending |
+| P1-12 | LLM adapter + JSON schema validation | [x] | e9546d1 | `openai` adapter calls OpenAI-compatible `/chat/completions` with JSON mode, fenced-JSON parsing, allow-list sanitization, usage-token reporting, provider errors routed to handoff |
+| P1-13 | TTS streaming | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP calls (bulbul models, base64 WAV decoded, speaker/rate configurable); chunked streaming still pending |
+| P1-14 | SMS/WhatsApp confirmations | [x] | e9546d1 | `twilio` adapter sends real SMS/WhatsApp via Messages REST (`From`, `MessagingServiceSid`, Basic auth) |
 | P1-15 | Postgres + Redis persistence | [x] | Commit F | `db/schema.sql`, `postgres_repository.py`, `redis_session.py`, env-selectable |
 
 ## Phase 2 — Multi-tenant, history & admin UI
@@ -64,11 +64,11 @@
 ## Provider placeholder status
 | Capability | Selector | Adapter | Status |
 |------------|----------|---------|--------|
-| Telephony | `TELEPHONY_PROVIDER` | `placeholder_twilio` / `placeholder_exotel` | Placeholder |
-| ASR | `ASR_PROVIDER` | `placeholder_deepgram` / `sarvam_ai` | Placeholder (no network call yet) |
-| LLM | `LLM_PROVIDER` | `placeholder_generic` / `openai` | Placeholder (no network call yet) |
-| TTS | `TTS_PROVIDER` | `placeholder_sarvam` / `sarvam_ai` | Placeholder (no network call yet) |
-| SMS/WhatsApp | `MESSAGING_PROVIDER` | `placeholder_twilio` / `twilio` | Placeholder (no network call yet) |
+| Telephony | `TELEPHONY_PROVIDER` | `placeholder_twilio` / `placeholder_exotel` | Placeholder (no network call yet) |
+| ASR | `ASR_PROVIDER` | `placeholder_deepgram` / `sarvam_ai` | `sarvam_ai`: real HTTP (non-streaming multipart) |
+| LLM | `LLM_PROVIDER` | `placeholder_generic` / `openai` | `openai`: real HTTP (OpenAI-compatible, JSON validated) |
+| TTS | `TTS_PROVIDER` | `placeholder_sarvam` / `sarvam_ai` | `sarvam_ai`: real HTTP (base64 WAV) |
+| SMS/WhatsApp | `MESSAGING_PROVIDER` | `placeholder_twilio` / `twilio` | `twilio`: real REST (SMS + WhatsApp) |
 
 ## Commit log
 | Commit | Message |
@@ -84,16 +84,17 @@
 | c76cb29 | feat(dashboard): bilingual React/TS admin panel, appointments/handoffs endpoints |
 | acf72b4 | fix(providers): wire env config, factory adapters, reminders and tooling |
 | 99bd6e8 | feat(auth): tenant-scoped JWT auth, role checks and RLS policies |
+| e9546d1 | feat(providers): real HTTP adapters for LLM, Sarvam ASR/TTS and Twilio messaging |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` — compare Sarvam AI / Deepgram / OpenAI / Google options
 2. Sign up for free tiers on chosen platforms (recommended: Sarvam AI ASR, OpenAI GPT-4o-mini LLM, Sarvam AI TTS, Twilio SMS/WhatsApp)
-3. Fill `.env` with your keys (gitignored, never commit real values); it is loaded automatically by `config.py`
-4. Wire real provider calls in `src/app/providers/` (ASR, LLM, TTS, SMS/WhatsApp) and register new adapters in `factory.py`
-5. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
-6. Add a scheduler/cron job that calls `POST /v1/tenants/{tenant_id}/reminders/run` (or `check_and_send_reminders`), authenticated with an admin/platform token
-7. Add analytics patient portal and voice reschedule/cancel flow.
-8. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
+3. Fill `.env` with your keys (gitignored, never commit real values) and switch `*_PROVIDER` selectors to the real adapters (`openai`, `sarvam_ai`, `twilio`)
+4. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
+5. Add a scheduler/cron job that calls `POST /v1/tenants/{tenant_id}/reminders/run` (or `check_and_send_reminders`), authenticated with an admin/platform token
+6. Add analytics patient portal and voice reschedule/cancel flow.
+7. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
+8. Real telephony calls (Twilio/Exotel REST + media stream) and true streaming ASR/TTS with VAD.
 
 ## Recent progress
 - `config.py` now loads `.env` via `python-dotenv` and reads env vars when `Settings()` is instantiated; added ASR/TTS/Twilio fields
@@ -109,6 +110,8 @@
 - Per-tenant orchestrator cache replaces the single global orchestrator; `/v1/turn` accepts an optional `tenant_id`
 - Idempotency keys are now scoped per tenant; Postgres repo sets `app.tenant_id`/`app.bypass_rls` and `db/schema.sql` defines RLS policies on all tenant tables
 - Dashboard accepts a staff/admin bearer token in Settings and sends it on API calls; `/health` reports `auth_required`
+- Provider adapters now make real HTTP calls via shared `httpx` helper (`providers/http.py`): OpenAI-compatible LLM with JSON mode/validation + usage tokens, Sarvam ASR/TTS, Twilio SMS/WhatsApp; errors raise `ProviderError` with status-only messages, and LLM failures hand off to a human
+- 79 tests passing (provider adapter tests now use `httpx.MockTransport` instead of offline placeholder expectations)
 
 ## Recommended stack (cost + quality)
 - ASR: Sarvam AI (best Hindi + Hinglish, lowest India cost)
