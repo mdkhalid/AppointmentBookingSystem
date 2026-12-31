@@ -5,7 +5,7 @@ digit input from a confirmation IVR (1 = confirm, 2 = cancel).
 
 .env config (via MESSAGING_PROVIDER / get_messaging()):
   - placeholder_twilio: no real messages are sent
-  - twilio: placeholder adapter ready for Twilio REST wiring
+  - twilio: real SMS delivery through Twilio REST
 """
 
 import logging
@@ -60,6 +60,11 @@ async def send_appointment_reminder(
     if starts_at <= current or starts_at - current > timedelta(days=days_before):
         return False
 
+    # Dedupe: never remind the same appointment twice for the same window.
+    idem_key = f"reminder:{appointment.id}:{days_before}"
+    if repo is not None and repo.get_idempotency(tenant_id, idem_key):
+        return False
+
     tenant = repo.get_tenant(tenant_id) if repo else None
     doctor = repo.get_doctor(tenant_id, appointment.doctor_id) if repo else None
     local_start = _local_start(appointment, tenant.timezone if tenant else None)
@@ -76,6 +81,10 @@ async def send_appointment_reminder(
     try:
         messaging = get_messaging()
         await messaging.send_sms(to=appointment.patient_phone, text=rendered, lang=lang)
+        if repo is not None:
+            repo.set_idempotency(
+                tenant_id, idem_key, {"sent": True, "appointment_id": appointment.id}
+            )
         return True
     except Exception:
         logger.exception("Failed to send reminder for appointment %s", appointment.id)

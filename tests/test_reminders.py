@@ -3,11 +3,13 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
-from src.app import reminders
+from src.app import reminders, scheduler
+from src.app.config import Settings
 from src.app.core.memory_repository import InMemoryRepository, seed_demo_clinic
-from src.app.core.models import Appointment, CallRecord
+from src.app.core.models import Appointment, CallRecord, Tenant
 from src.app.main import app
 
 PHONE = "+919876543210"
@@ -110,6 +112,79 @@ def test_check_and_send_reminders_filters_appointments(monkeypatch):
     result = asyncio.run(reminders.check_and_send_reminders(tenant.id, repo, now=NOW))
     assert result == {"reminders_sent": 1, "confirmations_requested": 0}
     assert len(messaging.sent) == 1
+
+
+def test_reminder_is_not_sent_twice(monkeypatch):
+    repo = InMemoryRepository()
+    tenant = seed_demo_clinic(repo)
+    messaging = FakeMessaging()
+    monkeypatch.setattr(reminders, "get_messaging", lambda: messaging)
+
+    repo.save_appointment(_appointment(tenant.id, NOW + timedelta(hours=2), id="ap_once"))
+    first = asyncio.run(reminders.check_and_send_reminders(tenant.id, repo, now=NOW))
+    second = asyncio.run(reminders.check_and_send_reminders(tenant.id, repo, now=NOW))
+    assert first["reminders_sent"] == 1
+    assert second["reminders_sent"] == 0
+    assert len(messaging.sent) == 1
+
+
+def test_run_reminder_sweep_covers_active_tenants_and_dedupes(monkeypatch):
+    repo = InMemoryRepository()
+    t1 = seed_demo_clinic(repo)
+    t2 = Tenant(id="t_other", name="Other Clinic", phone_number="+910000000002")
+    t3 = Tenant(id="t_off", name="Inactive", phone_number="+910000000003", active=False)
+    repo.tenants[t2.id] = t2
+    repo.tenants[t3.id] = t3
+    messaging = FakeMessaging()
+    monkeypatch.setattr(reminders, "get_messaging", lambda: messaging)
+
+    now = datetime.now(UTC)
+    repo.save_appointment(_appointment(t1.id, now + timedelta(hours=2), id="ap_sweep_1"))
+    repo.save_appointment(_appointment(t2.id, now + timedelta(hours=2), id="ap_sweep_2"))
+    repo.save_appointment(_appointment(t3.id, now + timedelta(hours=2), id="ap_sweep_3"))
+
+    result = asyncio.run(scheduler.run_reminder_sweep(repo))
+    assert result == {
+        "tenants": 2,
+        "reminders_sent": 2,
+        "confirmations_requested": 0,
+        "errors": 0,
+    }
+    assert len(messaging.sent) == 2
+
+    again = asyncio.run(scheduler.run_reminder_sweep(repo))
+    assert again["reminders_sent"] == 0
+    assert len(messaging.sent) == 2
+
+
+def test_scheduler_loop_runs_sweep_and_cancels_cleanly(monkeypatch):
+    calls = []
+
+    async def fake_sweep(repo=None):
+        calls.append(repo)
+        return {"tenants": 0, "reminders_sent": 0, "confirmations_requested": 0, "errors": 0}
+
+    monkeypatch.setattr(scheduler, "run_reminder_sweep", fake_sweep)
+
+    async def run():
+        sentinel = object()
+        task = asyncio.create_task(scheduler.reminder_scheduler_loop(3600, repo=sentinel))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return sentinel
+
+    sentinel = asyncio.run(run())
+    assert calls == [sentinel]
+
+
+def test_reminder_scheduler_settings_read_from_env(monkeypatch):
+    monkeypatch.setenv("REMINDER_SCHEDULER_ENABLED", "true")
+    monkeypatch.setenv("REMINDER_INTERVAL_MINUTES", "15")
+    cfg = Settings()
+    assert cfg.reminder_scheduler_enabled is True
+    assert cfg.reminder_interval_minutes == 15
 
 
 def test_confirmation_request_formats_code(monkeypatch):

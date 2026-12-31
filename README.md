@@ -47,6 +47,7 @@ Offline placeholders stay the default so local tests need no external accounts; 
 | SMS/WhatsApp | `src/app/providers/messaging.py` | Real REST (Twilio SMS + WhatsApp) |
 | Telephony | `src/app/providers/telephony.py` | Real Twilio TwiML answer + Calls REST (end/transfer/stream); Exotel placeholder |
 | Webhook + WebSocket audio | `src/app/main.py` | HMAC signature, tenant lookup, TwiML or JSON answer; WS feeds ASR → orchestrator → TTS |
+| Reminders | `src/app/reminders.py`, `scheduler.py` | Deduped SMS reminders (per tenant/appointment); enable in-process sweep with `REMINDER_SCHEDULER_ENABLED=true` or call `POST /v1/tenants/{id}/reminders/run` from cron |
 | Postgres + Redis persistence | `src/app/db/schema.sql`, `postgres_repository.py`, `redis_session.py` | Implemented with RLS context; run schema on Postgres |
 | Cost/rate figures | Docs 06, 08, 11 worksheet | Phase 0 vendor validation |
 

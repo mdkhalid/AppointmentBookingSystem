@@ -4,7 +4,9 @@ Run locally:  uvicorn src.app.main:app --reload
 Expose /ws/call/{call_id} over HTTPS (ngrok / tunnel) for Twilio/Exotel media.
 """
 
+import asyncio
 import logging
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
@@ -20,10 +22,30 @@ from .core.models import CallRecord
 from .core.security import create_access_token, verify_hmac_signature
 from .providers.base import ProviderError
 from .providers.factory import get_asr, get_telephony, get_tts
+from .scheduler import reminder_scheduler_loop
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="ClinicAI Voice Agent (scaffold — vendor-agnostic placeholders)")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task: asyncio.Task | None = None
+    if settings.reminder_scheduler_enabled:
+        task = asyncio.create_task(reminder_scheduler_loop(settings.reminder_interval_minutes * 60))
+        logger.info("Reminder scheduler started (every %s min)", settings.reminder_interval_minutes)
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(
+    title="ClinicAI Voice Agent",
+    lifespan=lifespan,
+)
 app.include_router(api_router)
 
 

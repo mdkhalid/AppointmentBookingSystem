@@ -22,6 +22,13 @@ def _int_env(name: str, default: int) -> int:
     return int(raw) if raw else default
 
 
+def _bool_env(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
 @dataclass
 class Settings:
     # ---- Provider selection (swap any vendor via .env, no code changes) ----
@@ -104,6 +111,14 @@ class Settings:
         )
     )
     redis_url: str = field(default_factory=lambda: _env("REDIS_URL", "redis://localhost:6379/0"))
+
+    # ---- Reminder scheduler (in-process; optional cron alternative) ----
+    reminder_scheduler_enabled: bool = field(
+        default_factory=lambda: _bool_env("REMINDER_SCHEDULER_ENABLED", False)
+    )
+    reminder_interval_minutes: int = field(
+        default_factory=lambda: _int_env("REMINDER_INTERVAL_MINUTES", 5)
+    )
 
     # ---- Webhook / security / public URL ----
     app_env: str = field(default_factory=lambda: _env("APP_ENV", "development"))
