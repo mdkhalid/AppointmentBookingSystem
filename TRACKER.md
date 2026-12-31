@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: `e399ea3`
+**Last updated**: `1fd8472`
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -35,7 +35,7 @@
 | P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | e399ea3 | 85 tests passing (domain, API, orchestrator, persistence, security, providers, telephony, reminders, auth) |
+| P1-9 | Unit + API test suite | [x] | 1fd8472 | 89 tests passing (domain, API, orchestrator, persistence, security, providers, telephony, reminders, scheduler, auth) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
@@ -58,7 +58,7 @@
 ## Phase 3 — Proactive & Insights
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
-| P3-1 | Outbound reminders & confirmation IVR | [~] | — | Reminder service + endpoints (`/v1/calls/{id}/confirm`, `/v1/tenants/{id}/reminders/run`) wired and tested; scheduler not set up, messaging provider is a placeholder |
+| P3-1 | Outbound reminders & confirmation IVR | [x] | 1fd8472 | Reminder service + endpoints wired; per-appointment dedupe; in-process scheduler (`REMINDER_SCHEDULER_ENABLED=true`, `REMINDER_INTERVAL_MINUTES`) sweeping active tenants; external cron can call `/v1/tenants/{id}/reminders/run`; real Twilio messaging available |
 | P3-2 | Analytics dashboard & patient portal | [~] | — | Repository analytics + `/v1/analytics/overview` and dashboard analytics panel ready; patient portal not built |
 
 ## Provider placeholder status
@@ -86,16 +86,16 @@
 | 99bd6e8 | feat(auth): tenant-scoped JWT auth, role checks and RLS policies |
 | e9546d1 | feat(providers): real HTTP adapters for LLM, Sarvam ASR/TTS and Twilio messaging |
 | e399ea3 | feat(telephony): real Twilio TwiML/REST adapter, WebSocket orchestrator pipeline and calls upsert |
+| 1fd8472 | feat(reminders): deduped reminder delivery and in-process scheduler |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` — compare Sarvam AI / Deepgram / OpenAI / Google options
 2. Sign up for free tiers on chosen platforms (recommended: Sarvam AI ASR, OpenAI GPT-4o-mini LLM, Sarvam AI TTS, Twilio SMS/WhatsApp)
 3. Fill `.env` with your keys (gitignored, never commit real values) and switch `*_PROVIDER` selectors to the real adapters (`openai`, `sarvam_ai`, `twilio`)
 4. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
-5. Add a scheduler/cron job that calls `POST /v1/tenants/{tenant_id}/reminders/run` (or `check_and_send_reminders`), authenticated with an admin/platform token
-6. Add analytics patient portal and voice reschedule/cancel flow.
-7. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
-8. Twilio Media Streams protocol handling (base64 mulaw frames), VAD/turn-taking, recordings, true streaming ASR/TTS, and an Exotel adapter.
+5. Add analytics patient portal and voice reschedule/cancel flow.
+6. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
+7. Twilio Media Streams protocol handling (base64 mulaw frames), VAD/turn-taking, recordings, true streaming ASR/TTS, and an Exotel adapter.
 
 ## Recent progress
 - `config.py` now loads `.env` via `python-dotenv` and reads env vars when `Settings()` is instantiated; added ASR/TTS/Twilio fields
@@ -116,6 +116,7 @@
 - Telephony: `TELEPHONY_PROVIDER=twilio` now returns real TwiML `<Connect><Stream>` from `/webhook/incoming` and uses the Twilio Calls REST API for stream/end/transfer; webhook appends a short-lived tenant-scoped WS token when `JWT_SECRET` is set
 - `/ws/call/{call_id}` now routes audio through ASR → per-tenant orchestrator → TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
 - Postgres `add_call` is now an upsert (`ON CONFLICT (id) DO UPDATE`) so call/handoff updates persist; 85 tests passing
+- Reminders: each appointment is reminded once per window (tenant-scoped idempotency key); new `src/app/scheduler.py` sweeps all active tenants and starts automatically with `REMINDER_SCHEDULER_ENABLED=true` via FastAPI lifespan; 89 tests passing
 
 ## Recommended stack (cost + quality)
 - ASR: Sarvam AI (best Hindi + Hinglish, lowest India cost)
