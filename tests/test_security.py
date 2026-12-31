@@ -46,6 +46,29 @@ def test_webhook_requires_signature_when_secret_set():
         main.settings.webhook_signing_secret = old
 
 
+def test_webhook_returns_twiml_for_real_twilio_telephony():
+    from src.app.providers.telephony import TwilioTelephonyAdapter
+
+    old = main.telephony
+    main.telephony = TwilioTelephonyAdapter()
+    try:
+        client = TestClient(main.app)
+        r = client.post(
+            "/webhook/incoming",
+            data={
+                "CallSid": "ca_twiml_1",
+                "From": "+919876543210",
+                "To": "+912240000001",
+            },
+        )
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("application/xml")
+        assert "<Response>" in r.text and "<Connect><Stream url=" in r.text
+        assert "/ws/call/ca_twiml_1" in r.text
+    finally:
+        main.telephony = old
+
+
 def test_webhook_unknown_clinic_number_returns_404():
     client = TestClient(main.app)
     r = client.post(

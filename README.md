@@ -34,20 +34,20 @@
 4. `09` records why choices were made so the team doesn't relitigate them.
 5. Read `10` → `11` for admin/history design and how to plug in your own platforms.
 
-## Placeholder checklist (fill in after development)
+## Integration status
 
-All external integrations are intentionally left as placeholders — nothing real is wired yet.
+Offline placeholders stay the default so local tests need no external accounts; switch the `*_PROVIDER` selectors in `.env` to use real providers.
 
-| Placeholder | Where | Fill in when |
-|-------------|-------|--------------|
-| Provider selectors + keys | `.env` (from `.env.example`) | You choose your platforms |
-| Provider adapter classes | `src/app/providers/*.py` + `factory.py` registries | Ready to integrate APIs |
-| Webhook signature + tenant lookup | `src/app/main.py` | Telephony integration |
-| Media / VAD / ASR stream | `src/app/main.py`, `providers/asr.py` | Audio pipeline |
-| LLM request mapping + JSON validation | `src/app/providers/llm.py` | LLM integration |
-| TTS audio stream | `src/app/providers/tts.py` | Voice output |
-| SMS/WhatsApp delivery | `src/app/providers/messaging.py` | Confirmations |
-| Postgres + Redis persistence | `src/app/main.py` (LLD §5.3 schema) | Data layer |
+| Area | Where | Status |
+|------|-------|--------|
+| Provider selectors + keys | `.env` (from `.env.example`) | Ready — switch selector to `openai`, `sarvam_ai`, `twilio` |
+| LLM | `src/app/providers/llm.py` | Real HTTP (OpenAI-compatible JSON mode, validated, token usage) |
+| ASR | `src/app/providers/asr.py` | Real HTTP per utterance (Sarvam); streaming/VAD pending |
+| TTS | `src/app/providers/tts.py` | Real HTTP (Sarvam Bulbul); chunked streaming pending |
+| SMS/WhatsApp | `src/app/providers/messaging.py` | Real REST (Twilio SMS + WhatsApp) |
+| Telephony | `src/app/providers/telephony.py` | Real Twilio TwiML answer + Calls REST (end/transfer/stream); Exotel placeholder |
+| Webhook + WebSocket audio | `src/app/main.py` | HMAC signature, tenant lookup, TwiML or JSON answer; WS feeds ASR → orchestrator → TTS |
+| Postgres + Redis persistence | `src/app/db/schema.sql`, `postgres_repository.py`, `redis_session.py` | Implemented with RLS context; run schema on Postgres |
 | Cost/rate figures | Docs 06, 08, 11 worksheet | Phase 0 vendor validation |
 
 ---
@@ -108,6 +108,8 @@ No LLM, telephony, ASR, TTS, or SMS vendor is hardcoded. Select providers in `.e
 (`LLM_PROVIDER`, `TELEPHONY_PROVIDER`, `ASR_PROVIDER`, `TTS_PROVIDER`, `MESSAGING_PROVIDER`)
 and register your adapters in `src/app/providers/factory.py`. Any model or platform you already have
 registered can be used. See [doc 11](docs/11-provider-setup.md) for the 3-step adapter guide.
+
+Real adapters currently included: `LLM_PROVIDER=openai` (any OpenAI-compatible endpoint via `LLM_BASE_URL`), `ASR_PROVIDER=sarvam_ai`, `TTS_PROVIDER=sarvam_ai`, `MESSAGING_PROVIDER=twilio`, and `TELEPHONY_PROVIDER=twilio` (TwiML `<Connect><Stream>` answer + Calls REST for end/transfer/stream; set `PUBLIC_BASE_URL` to your public `wss://` host). Telephony webhook media-stream tokens are issued automatically as short-lived tenant-scoped JWTs when `JWT_SECRET` is set.
 
 ## AI dev agent folders — never commit
 

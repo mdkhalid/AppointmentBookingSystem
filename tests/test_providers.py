@@ -18,7 +18,11 @@ from src.app.providers.messaging import (
     TwilioMessagingAdapter,
     TwilioMessagingPlaceholder,
 )
-from src.app.providers.telephony import ExotelPlaceholder, TwilioPlaceholder
+from src.app.providers.telephony import (
+    ExotelPlaceholder,
+    TwilioPlaceholder,
+    TwilioTelephonyAdapter,
+)
 from src.app.providers.tts import SarvamaiTTSAdapter, SarvamTTSPlaceholder
 
 
@@ -53,6 +57,7 @@ def test_factory_builds_registered_providers(
     [
         ("placeholder_twilio", TwilioPlaceholder),
         ("placeholder_exotel", ExotelPlaceholder),
+        ("twilio", TwilioTelephonyAdapter),
     ],
 )
 def test_factory_builds_telephony_providers(monkeypatch, provider, expected_cls):
@@ -318,6 +323,64 @@ def test_settings_read_env_at_instantiation(monkeypatch):
     cfg = Settings()
     assert cfg.llm_model == "custom-model"
     assert cfg.llm_max_output_tokens == 200
+
+
+def test_twilio_telephony_answer_returns_stream_twiml():
+    adapter = TwilioTelephonyAdapter()
+    result = asyncio.run(adapter.answer("CA123", "wss://clinic.example/ws/call/CA123?token=a&b=c"))
+    assert result["content_type"] == "application/xml"
+    assert result["body"].startswith("<?xml")
+    assert "<Connect><Stream url=" in result["body"]
+    assert "wss://clinic.example/ws/call/CA123?token=a&amp;b=c" in result["body"]
+
+    with pytest.raises(ProviderError, match="ws_url"):
+        asyncio.run(adapter.answer("CA123"))
+
+
+def test_twilio_telephony_call_control_uses_rest_api():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(
+            {
+                "url": str(request.url),
+                "auth": request.headers.get("authorization"),
+                "form": dict(httpx.QueryParams(request.content.decode())),
+            }
+        )
+        return httpx.Response(200, json={"sid": "CA123", "status": "completed"})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            adapter = TwilioTelephonyAdapter(
+                account_sid="AC123",
+                auth_token="tok",
+                from_number="+1415",
+                client=client,
+            )
+            await adapter.start_audio_stream("CA123", "wss://clinic.example/ws/call/CA123")
+            await adapter.end_call("CA123")
+            await adapter.transfer_to_human("CA123", "+919876543210", "wants human")
+
+    asyncio.run(run())
+    assert len(calls) == 3
+    assert all(
+        c["url"] == "https://api.twilio.com/2010-04-01/Accounts/AC123/Calls/CA123.json"
+        for c in calls
+    )
+    assert all(c["auth"].startswith("Basic ") for c in calls)
+    assert "Connect" in calls[0]["form"]["Twiml"]
+    assert "wss://clinic.example/ws/call/CA123" in calls[0]["form"]["Twiml"]
+    assert calls[1]["form"] == {"Status": "completed"}
+    assert "+919876543210" in calls[2]["form"]["Twiml"]
+    assert "<Dial>" in calls[2]["form"]["Twiml"]
+
+
+def test_twilio_telephony_missing_config_raises_provider_error():
+    with pytest.raises(ProviderError, match="TWILIO_AUTH_TOKEN"):
+        asyncio.run(TwilioTelephonyAdapter(account_sid="AC1").end_call("CA1"))
+    with pytest.raises(ProviderError, match="TWILIO_ACCOUNT_SID"):
+        asyncio.run(TwilioTelephonyAdapter(auth_token="tok").end_call("CA1"))
 
 
 def test_env_example_has_unique_keys():

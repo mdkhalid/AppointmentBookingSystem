@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from src.app.core.errors import SlotTakenError
-from src.app.core.models import Appointment
+from src.app.core.models import Appointment, CallRecord
 from src.app.core.postgres_repository import PostgresRepository
 from src.app.core.redis_session import RedisSessionStore
 from src.app.core.session import SessionState
@@ -146,6 +146,16 @@ def test_postgres_repo_cross_tenant_lookups_set_bypass_flag():
     cur.result = [row]
     assert [t.id for t in repo.list_tenants()] == [row["id"]]
     assert any("app.bypass_rls" in q for q, _ in cur.queries)
+
+
+def test_postgres_add_call_upserts_and_scopes_tenant_context():
+    cur = FakeCursor(result={"created_at": datetime.now(UTC)})
+    repo = PostgresRepository("postgres://fake", connect_fn=lambda: FakeConn(cur))
+    call = CallRecord(id="ca_upsert", tenant_id="t_demo", from_number="+919876543210")
+    repo.add_call(call)
+    inserts = [q for q, _ in cur.queries if "INSERT INTO calls" in q]
+    assert inserts and "ON CONFLICT (id) DO UPDATE" in inserts[0]
+    assert any("set_config('app.tenant_id'" in q for q, _ in cur.queries)
 
 
 def test_postgres_repo_idempotency_is_tenant_scoped():

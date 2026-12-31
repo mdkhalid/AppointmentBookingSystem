@@ -8,20 +8,18 @@ import logging
 from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from starlette.websockets import WebSocketDisconnect
 
 from .api.auth import authenticate_ws_token
-from .api.deps import get_repo
+from .api.deps import get_orchestrator_for, get_repo
 from .api.routes import router as api_router
 from .config import settings
-from .core.errors import DomainError
+from .core.errors import DomainError, NotFoundError
 from .core.models import CallRecord
-from .core.security import verify_hmac_signature
-from .core.session import SessionState
-from .core.slot_parser import extract_slots
-from .core.state_machine import State, detect_language, is_emergency, is_handoff_request
-from .providers.factory import get_asr, get_llm, get_messaging, get_telephony, get_tts
-from .providers.llm import SYSTEM_PROMPT_PLACEHOLDER
+from .core.security import create_access_token, verify_hmac_signature
+from .providers.base import ProviderError
+from .providers.factory import get_asr, get_telephony, get_tts
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +36,30 @@ repo = get_repo()
 
 # Instantiate whichever providers are selected in .env — no vendor hardcoded here.
 telephony = get_telephony()
-asr = get_asr()
-llm = get_llm()
-tts = get_tts()
-messaging = get_messaging()
+
+
+def _ws_base_url() -> str:
+    base = settings.public_base_url.rstrip("/")
+    if base.startswith("https://"):
+        return "wss://" + base[len("https://") :]
+    if base.startswith("http://"):
+        return "ws://" + base[len("http://") :]
+    return base
+
+
+def _stream_url(call_id: str, tenant_id: str) -> str:
+    """Build the media WebSocket URL; append a short-lived token when JWT auth is on."""
+    url = f"{_ws_base_url()}/ws/call/{call_id}"
+    if settings.jwt_secret:
+        token = create_access_token(
+            subject=f"telephony:{call_id}",
+            tenant_id=tenant_id,
+            role="agent",
+            secret=settings.jwt_secret,
+            ttl_s=900,
+        )
+        url = f"{url}?token={token}"
+    return url
 
 
 @app.get("/health")
@@ -83,13 +101,16 @@ async def incoming_call(request: Request):
             language="hi",
         )
     )
-    await telephony.answer(call_sid)
+    ws_url = _stream_url(call_sid, tenant.id)
+    answer = await telephony.answer(call_sid, ws_url)
+    if answer.get("content_type") == "application/xml":
+        return Response(content=answer["body"], media_type="application/xml")
     return {
         "call_sid": call_sid,
         "tenant_id": tenant.id,
         "caller_phone": caller_phone,
         "signature_verified": verified,
-        "ws_url": f"{settings.public_base_url}/ws/call/{call_sid}",
+        "ws_url": ws_url,
     }
 
 
@@ -99,7 +120,7 @@ async def _single_chunk(data: bytes):
 
 @app.websocket("/ws/call/{call_id}")
 async def call_stream(websocket: WebSocket, call_id: str):
-    """Audio in -> VAD -> ASR -> state machine -> LLM (if needed) -> TTS -> audio out.
+    """Audio in -> ASR -> orchestrator (booking/state/LLM if needed) -> TTS.
 
     Vendor-agnostic: swap ASR/TTS adapters via .env; the rest of the pipeline
     (orchestrator, session store, HMAC webhook) requires no code changes.
@@ -109,49 +130,81 @@ async def call_stream(websocket: WebSocket, call_id: str):
     if principal is None:
         await websocket.close(code=1008)
         return
+    call = repo.get_call(call_id)
+    if call and not principal.cross_tenant and call.tenant_id != principal.tenant_id:
+        await websocket.close(code=1008)
+        return
+    tenant_id = call.tenant_id if call else (principal.tenant_id or "t_demo")
+    try:
+        orchestrator = get_orchestrator_for(tenant_id)
+    except NotFoundError:
+        await websocket.close(code=1008)
+        return
+
     await websocket.accept()
-    session = SessionState(call_id=call_id, tenant_id=principal.tenant_id or "t_demo")
     asr = get_asr()
     tts = get_tts()
+    tenant = orchestrator.tenant
+    from_number = call.from_number if call else ""
+    lang = call.language if call else "hi"
     try:
         while True:
             audio = await websocket.receive_bytes()
 
-            # Feed audio chunks to the vendor-agnostic ASR adapter.
-            # The placeholder adapter returns PLACEHOLDER_TRANSCRIPT;
-            # a real adapter (Sarvam AI, Deepgram, etc.) would stream the chunks
-            # and return the final recognized transcript.
-            transcript = await asr.transcribe_stream(_single_chunk(audio), session.lang)
-            session.turn += 1
-            if session.state == State.IDLE:
-                session.lang = detect_language(transcript)
-                session.state = State.GREETING
-            if is_emergency(transcript) or is_handoff_request(transcript):
-                session.state = State.HANDOFF
-            session.slots.update({k: v for k, v in extract_slots(transcript).items() if v})
-            session.add_turn("u", transcript)
-            # Persist session via Redis/memory store
-            result = await llm.extract_turn(
-                SYSTEM_PROMPT_PLACEHOLDER.replace("{agent_name}", "Sahayika")
-                .replace("{clinic_name}", "Clinic")
-                .replace("{lang}", session.lang),
-                session.compact_context(),
-                transcript,
-            )
-            session.add_turn("a", result["reply"])
-            # Synthesize TTS response if the reply is not empty
-            if result.get("reply"):
-                audio_bytes = await tts.synthesize(result["reply"], session.lang)
-            else:
-                audio_bytes = b""
+            # Utterance audio -> ASR transcript.
+            try:
+                transcript = await asr.transcribe_stream(_single_chunk(audio), lang)
+            except ProviderError:
+                logger.exception("ASR failed for call %s", call_id)
+                await websocket.send_json(
+                    {"reply": "", "lang": lang, "state": "FALLBACK", "error": "asr_failed"}
+                )
+                continue
+
+            result = await orchestrator.handle(call_id, transcript, from_number)
+            lang = result.lang
+
+            # Keep the call record in sync with the conversation outcome.
+            if call is not None:
+                call.turns = (call.turns or 0) + 1
+                call.language = lang
+                if result.booking:
+                    call.outcome = "booked"
+                elif result.handoff:
+                    call.outcome = "handoff"
+                call.intent = call.intent or result.record.get("intent", "")
+                repo.add_call(call)
+
+            if result.handoff and tenant.fallback_number:
+                try:
+                    await telephony.transfer_to_human(call_id, tenant.fallback_number, result.reply)
+                except ProviderError:
+                    logger.warning("Telephony handoff failed for call %s", call_id)
+
+            # Synthesize the reply; a TTS failure must not drop the text reply.
+            audio_bytes = b""
+            if result.reply:
+                try:
+                    audio_bytes = await tts.synthesize(result.reply, lang)
+                except ProviderError:
+                    logger.warning("TTS failed for call %s", call_id)
+
             await websocket.send_json(
                 {
-                    "reply": result["reply"],
-                    "lang": session.lang,
-                    "state": session.state.value,
+                    "reply": result.reply,
+                    "lang": lang,
+                    "state": result.state.value,
+                    "llm_called": result.llm_called,
+                    "tokens_used": result.tokens_used,
+                    "handoff": result.handoff,
+                    "booking": result.booking,
                     "tts_chunks": len(audio_bytes),
                 }
             )
+    except WebSocketDisconnect:
+        if call is not None and not call.outcome:
+            call.outcome = "completed"
+            repo.add_call(call)
     except Exception:
         logger.exception("WebSocket call stream failed for %s", call_id)
         await websocket.close()

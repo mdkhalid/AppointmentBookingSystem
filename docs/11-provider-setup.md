@@ -6,7 +6,7 @@
 
 | Capability | Env selector | Interface | Registered keys in `factory.py` | Network calls |
 |------------|--------------|-----------|--------------------------------|---------------|
-| Telephony / calls | `TELEPHONY_PROVIDER` | `TelephonyProvider` | `placeholder_twilio`, `placeholder_exotel` | Placeholder only |
+| Telephony / calls | `TELEPHONY_PROVIDER` | `TelephonyProvider` | `placeholder_twilio`, `placeholder_exotel`, `twilio` | `twilio` = TwiML stream answer + Calls REST (end/transfer/stream); Exotel placeholder |
 | Speech-to-text | `ASR_PROVIDER` | `ASRProvider` | `placeholder_deepgram`, `sarvam_ai` | `sarvam_ai` = real HTTP (multipart audio → transcript) |
 | Language model | `LLM_PROVIDER` | `LLMProvider` | `placeholder_generic`, `openai` | `openai` = real HTTP (OpenAI-compatible Chat Completions, JSON validated) |
 | Text-to-speech | `TTS_PROVIDER` | `TTSProvider` | `placeholder_sarvam`, `sarvam_ai` | `sarvam_ai` = real HTTP (base64 WAV decoded) |

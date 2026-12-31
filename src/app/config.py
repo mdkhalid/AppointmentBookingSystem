@@ -50,6 +50,7 @@ class Settings:
     twilio_auth_token: str = field(default_factory=lambda: _env("TWILIO_AUTH_TOKEN"))
     twilio_phone_number: str = field(default_factory=lambda: _env("TWILIO_PHONE_NUMBER"))
     twilio_whatsapp_number: str = field(default_factory=lambda: _env("TWILIO_WHATSAPP_NUMBER"))
+    twilio_base_url: str = field(default_factory=lambda: _env("TWILIO_BASE_URL"))
     exotel_api_key: str = field(default_factory=lambda: _env("EXOTEL_API_KEY"))
     exotel_api_token: str = field(default_factory=lambda: _env("EXOTEL_API_TOKEN"))
     exotel_sip_account_id: str = field(default_factory=lambda: _env("EXOTEL_SIP_ACCOUNT_ID"))

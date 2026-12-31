@@ -296,7 +296,24 @@ class PostgresRepository:
                 """INSERT INTO calls (id, tenant_id, direction, from_number, patient_id, language,
                      intent, outcome, turns, tokens_in, tokens_out, cost_inr, duration_s, summary,
                      recording_url, consent_at, consent_declined)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   ON CONFLICT (id) DO UPDATE SET
+                     direction = EXCLUDED.direction,
+                     from_number = EXCLUDED.from_number,
+                     patient_id = EXCLUDED.patient_id,
+                     language = EXCLUDED.language,
+                     intent = EXCLUDED.intent,
+                     outcome = EXCLUDED.outcome,
+                     turns = EXCLUDED.turns,
+                     tokens_in = EXCLUDED.tokens_in,
+                     tokens_out = EXCLUDED.tokens_out,
+                     cost_inr = EXCLUDED.cost_inr,
+                     duration_s = EXCLUDED.duration_s,
+                     summary = EXCLUDED.summary,
+                     recording_url = EXCLUDED.recording_url,
+                     consent_at = EXCLUDED.consent_at,
+                     consent_declined = EXCLUDED.consent_declined
+                   RETURNING *""",
                 (
                     call.id,
                     call.tenant_id,

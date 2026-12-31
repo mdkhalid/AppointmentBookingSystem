@@ -1,48 +1,150 @@
-"""PLACEHOLDER telephony adapters (Twilio / Exotel).
+"""Telephony adapters — Twilio (real REST/TwiML) and offline placeholders.
 
-No live calls are made. Replace the `...` bodies with provider SDK / REST calls
-using keys loaded from `.env` via `src.app.config.settings`.
+`TwilioTelephonyAdapter` (`TELEPHONY_PROVIDER=twilio`):
+- `answer()` returns TwiML that connects the inbound call to the media
+  WebSocket (`<Connect><Stream url=.../></Connect>`).
+- `start_audio_stream()`, `end_call()` and `transfer_to_human()` update the
+  live call through the Twilio Calls REST API.
+
+`TwilioPlaceholder` / `ExotelPlaceholder` make no network calls and remain the
+default for local development/tests.
 """
 
-from .base import TelephonyProvider
+from urllib.parse import quote
+from xml.sax.saxutils import escape, quoteattr
+
+import httpx
+
+from .base import ProviderError, TelephonyProvider
+from .http import client_scope
 
 
 class TwilioPlaceholder(TelephonyProvider):
-    """Real calls would use Twilio REST + <Connect><Stream url="wss://..."/></Connect>."""
+    """Placeholder telephony adapter — keep for backward compatibility."""
 
-    def __init__(self, account_sid: str, auth_token: str, from_number: str):
-        self.account_sid = account_sid  # PLACEHOLDER: from settings.twilio_account_sid
-        self.auth_token = auth_token  # PLACEHOLDER: from settings.twilio_auth_token
-        self.from_number = from_number  # PLACEHOLDER: from settings.twilio_phone_number
+    def __init__(
+        self,
+        account_sid: str,
+        auth_token: str,
+        from_number: str,
+        **kwargs,
+    ):
+        self.account_sid = account_sid
+        self.auth_token = auth_token
+        self.from_number = from_number
 
-    async def answer(self, call_sid: str) -> dict:
-        # PLACEHOLDER: return TwiML / XML that opens the media WebSocket
-        # <Response><Connect><Stream url="wss://api.example.com/ws/call/{call_sid}"/></Connect></Response>
+    async def answer(self, call_sid: str, ws_url: str = "") -> dict:
         return {"call_sid": call_sid, "action": "answer", "provider": "twilio"}
 
     async def start_audio_stream(self, call_sid: str, ws_url: str) -> dict:
-        # PLACEHOLDER: attach WebSocket stream to the live call
         return {"call_sid": call_sid, "stream_url": ws_url, "status": "placeholder"}
 
     async def end_call(self, call_sid: str) -> None:
-        # PLACEHOLDER: POST https://api.twilio.com/2010-04-01/Accounts/{SID}/Calls/{call_sid}.json
-        # data={"Status": "completed"}, auth=(account_sid, auth_token)
         return None
 
     async def transfer_to_human(self, call_sid: str, target_number: str, summary: str) -> None:
-        # PLACEHOLDER: <Dial>{target_number}</Dial> + publish summary to staff UI
         return None
 
 
+class TwilioTelephonyAdapter(TelephonyProvider):
+    """Real Twilio Voice adapter (TwiML + Calls REST API).
+
+    .env config:
+        TELEPHONY_PROVIDER=twilio
+        TWILIO_ACCOUNT_SID=ACxxxxxxxx
+        TWILIO_AUTH_TOKEN=your_auth_token
+        TWILIO_PHONE_NUMBER=+14155550100
+        TWILIO_BASE_URL=            # optional API base override (default https://api.twilio.com)
+    """
+
+    DEFAULT_BASE_URL = "https://api.twilio.com"
+
+    def __init__(
+        self,
+        account_sid: str = "",
+        auth_token: str = "",
+        from_number: str = "",
+        base_url: str = "",
+        timeout_s: float = 20.0,
+        client: httpx.AsyncClient | None = None,
+        **kwargs,
+    ):
+        self.account_sid = account_sid
+        self.auth_token = auth_token
+        self.from_number = from_number
+        self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
+        self.timeout_s = timeout_s
+        self._client = client
+
+    @staticmethod
+    def _twiml(inner: str) -> str:
+        return f'<?xml version="1.0" encoding="UTF-8"?><Response>{inner}</Response>'
+
+    @staticmethod
+    def _stream_twiml(ws_url: str) -> str:
+        return TwilioTelephonyAdapter._twiml(
+            f"<Connect><Stream url={quoteattr(ws_url)} /></Connect>"
+        )
+
+    def _call_url(self, call_sid: str) -> str:
+        if not self.account_sid:
+            raise ProviderError("TWILIO_ACCOUNT_SID is not configured")
+        return (
+            f"{self.base_url}/2010-04-01/Accounts/{quote(self.account_sid, safe='')}"
+            f"/Calls/{quote(call_sid, safe='')}.json"
+        )
+
+    async def _update_call(self, call_sid: str, data: dict[str, str]) -> dict:
+        if not self.auth_token:
+            raise ProviderError("TWILIO_AUTH_TOKEN is not configured")
+        url = self._call_url(call_sid)
+        auth = httpx.BasicAuth(self.account_sid, self.auth_token)
+        try:
+            async with client_scope(self._client, self.timeout_s) as client:
+                response = await client.post(url, data=data, auth=auth)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"Twilio call update failed ({type(exc).__name__})") from None
+        if response.status_code >= 400:
+            raise ProviderError(f"Twilio call update failed: HTTP {response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError:
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def answer(self, call_sid: str, ws_url: str = "") -> dict:
+        """Return TwiML instructing Twilio to stream call audio to `ws_url`."""
+        if not ws_url:
+            raise ProviderError("ws_url is required for Twilio Media Streams")
+        return {
+            "call_sid": call_sid,
+            "provider": "twilio",
+            "content_type": "application/xml",
+            "body": self._stream_twiml(ws_url),
+        }
+
+    async def start_audio_stream(self, call_sid: str, ws_url: str) -> dict:
+        await self._update_call(call_sid, {"Twiml": self._stream_twiml(ws_url)})
+        return {"call_sid": call_sid, "stream_url": ws_url, "status": "updated"}
+
+    async def end_call(self, call_sid: str) -> None:
+        await self._update_call(call_sid, {"Status": "completed"})
+
+    async def transfer_to_human(self, call_sid: str, target_number: str, summary: str) -> None:
+        twiml = self._twiml(
+            f"<Say>Connecting you to our team.</Say><Dial>{escape(target_number)}</Dial>"
+        )
+        await self._update_call(call_sid, {"Twiml": twiml})
+
+
 class ExotelPlaceholder(TelephonyProvider):
-    """India-first alternative with strong Hindi ASR/TTS support."""
+    """India-first alternative (placeholder — no network calls yet)."""
 
-    def __init__(self, api_key: str, api_token: str):
-        self.api_key = api_key  # PLACEHOLDER: settings.exotel_api_key
-        self.api_token = api_token  # PLACEHOLDER: settings.exotel_api_token
+    def __init__(self, api_key: str, api_token: str, **kwargs):
+        self.api_key = api_key
+        self.api_token = api_token
 
-    async def answer(self, call_sid: str) -> dict:
-        # PLACEHOLDER: Exotel app / passthru applet response
+    async def answer(self, call_sid: str, ws_url: str = "") -> dict:
         return {"call_sid": call_sid, "action": "answer", "provider": "exotel"}
 
     async def start_audio_stream(self, call_sid: str, ws_url: str) -> dict:
@@ -53,3 +155,7 @@ class ExotelPlaceholder(TelephonyProvider):
 
     async def transfer_to_human(self, call_sid: str, target_number: str, summary: str) -> None:
         return None
+
+
+# Backwards-compatible alias for code importing the old placeholder class name.
+TwilioTelephonyPlaceholder = TwilioPlaceholder

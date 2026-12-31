@@ -217,4 +217,6 @@ def test_websocket_turn_streams_reply():
     with ws_client.websocket_connect("/ws/call/ca_ws_1") as ws:
         ws.send_bytes(b"audio-chunk")
         data = ws.receive_json()
-    assert "reply" in data and data["state"] in ("GREETING", "HANDOFF", "IDLE")
+    assert data["reply"] and data["state"] == "INTENT"
+    assert data["llm_called"] is True and data["tokens_used"] >= 1
+    assert data["handoff"] is False and "booking" in data

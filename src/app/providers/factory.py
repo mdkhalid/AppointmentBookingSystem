@@ -10,7 +10,7 @@ from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter
 from .base import ASRProvider, LLMProvider, MessagingProvider, TelephonyProvider, TTSProvider
 from .llm import GenericLLMPlaceholder, OpenAILLMAdapter
 from .messaging import MessagingPlaceholder, TwilioMessagingAdapter
-from .telephony import ExotelPlaceholder, TwilioPlaceholder
+from .telephony import ExotelPlaceholder, TwilioPlaceholder, TwilioTelephonyAdapter
 from .tts import SarvamaiTTSAdapter, SarvamTTSPlaceholder
 
 # ---- PLACEHOLDER REGISTRIES: extend with your chosen vendors ----
@@ -26,6 +26,7 @@ LLM_REGISTRY: dict[str, type] = {
 TELEPHONY_REGISTRY: dict[str, type] = {
     "placeholder_twilio": TwilioPlaceholder,
     "placeholder_exotel": ExotelPlaceholder,
+    "twilio": TwilioTelephonyAdapter,
     # "your_provider":  YourTelephonyAdapter,
 }
 ASR_REGISTRY: dict[str, type] = {
@@ -79,6 +80,16 @@ def get_telephony(cfg: Settings | None = None) -> TelephonyProvider:
             "TELEPHONY",
             api_key=cfg.exotel_api_key,
             api_token=cfg.exotel_api_token,
+        )
+    if name == "twilio":
+        return _build(
+            TELEPHONY_REGISTRY,
+            name,
+            "TELEPHONY",
+            account_sid=cfg.twilio_account_sid,
+            auth_token=cfg.twilio_auth_token,
+            from_number=cfg.twilio_phone_number,
+            base_url=cfg.twilio_base_url,
         )
     return _build(
         TELEPHONY_REGISTRY,
