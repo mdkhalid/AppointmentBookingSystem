@@ -41,6 +41,9 @@ def test_parse_time_hindi_and_english():
     assert parse_time("4 baje sham") == "16:00"
     assert parse_time("10:30 am") == "10:30"
     assert parse_time("16:00") == "16:00"
+    # Numeric dates must not be mistaken for a time (day component).
+    assert parse_time("01-01-2027 10 बजे") == "10:00"
+    assert parse_time("01/01/2027") is None
 
 
 def test_parse_phone():

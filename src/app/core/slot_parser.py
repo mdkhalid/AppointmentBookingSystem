@@ -46,6 +46,8 @@ def parse_date(text: str, today: date | None = None) -> str | None:
 
 def parse_time(text: str) -> str | None:
     low = text.lower()
+    # Strip date tokens first so "01-01-2027" is not read as the time "01:00".
+    low = re.sub(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b", " ", low)
     m = TIME_RE.search(low)
     if not m:
         return None
