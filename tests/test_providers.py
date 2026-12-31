@@ -1,15 +1,23 @@
 """Provider factory & configuration tests — no external APIs required."""
 
 import asyncio
+import base64
+import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from src.app.config import Settings
 from src.app.providers import factory
 from src.app.providers.asr import DeepgramASRPlaceholder, SarvamAIASRAdapter
+from src.app.providers.base import ProviderError
 from src.app.providers.llm import GenericLLMPlaceholder, OpenAILLMAdapter
-from src.app.providers.messaging import MessagingPlaceholder, TwilioMessagingPlaceholder
+from src.app.providers.messaging import (
+    MessagingPlaceholder,
+    TwilioMessagingAdapter,
+    TwilioMessagingPlaceholder,
+)
 from src.app.providers.telephony import ExotelPlaceholder, TwilioPlaceholder
 from src.app.providers.tts import SarvamaiTTSAdapter, SarvamTTSPlaceholder
 
@@ -70,17 +78,238 @@ def test_twilio_messaging_reads_whatsapp_sids(monkeypatch):
     assert provider.twilio_wam_sid == "wam_test"
 
 
-def test_sarvam_adapters_run_offline(monkeypatch):
-    cfg = _settings(monkeypatch, ASR_PROVIDER="sarvam_ai", TTS_PROVIDER="sarvam_ai")
-    asr = factory.get_asr(cfg)
-    tts = factory.get_tts(cfg)
+def _mock_client(handler):
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
+
+def test_openai_adapter_parses_json_and_usage():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("authorization")
+        captured["body"] = json.loads(request.content)
+        content = json.dumps(
+            {
+                "intent": "book",
+                "slots": {"doctor": "dr_sharma", "bogus": "x"},
+                "reply": "ठीक है",
+                "need": "date",
+            }
+        )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": content}}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 30},
+            },
+        )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            llm = OpenAILLMAdapter("sk-test-key", "gpt-4o-mini", client=client)
+            return await llm.extract_turn("sys", {"slots": {}}, "book doctor")
+
+    result = asyncio.run(run())
+    assert captured["url"] == "https://api.openai.com/v1/chat/completions"
+    assert captured["auth"] == "Bearer sk-test-key"
+    assert captured["body"]["response_format"] == {"type": "json_object"}
+    assert result["intent"] == "book"
+    assert result["slots"] == {"doctor": "dr_sharma"}
+    assert result["tokens_in"] == 120 and result["tokens_out"] == 30
+
+
+def test_openai_adapter_handles_fenced_json_and_clamps_values():
+    def handler(request: httpx.Request) -> httpx.Response:
+        content = '```json\n{"intent": "made_up", "slots": {"phone": "99999"}, "reply": "ok"}\n```'
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            llm = OpenAILLMAdapter("key", client=client)
+            return await llm.extract_turn("sys", {"slots": {}}, "hi")
+
+    result = asyncio.run(run())
+    assert result["intent"] == "chitchat"
+    assert result["need"] == "none"
+    assert result["slots"] == {"phone": "99999"}
+
+
+def test_openai_adapter_errors_never_leak_api_key():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": "bad key"})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            llm = OpenAILLMAdapter("sk-super-secret", client=client)
+            await llm.extract_turn("sys", {"slots": {}}, "hi")
+
+    with pytest.raises(ProviderError) as info:
+        asyncio.run(run())
+    assert "HTTP 401" in str(info.value)
+    assert "sk-super-secret" not in str(info.value)
+
+
+def test_openai_adapter_requires_api_key():
+    async def run():
+        llm = OpenAILLMAdapter("")
+        await llm.extract_turn("sys", {"slots": {}}, "hi")
+
+    with pytest.raises(ProviderError, match="LLM_API_KEY"):
+        asyncio.run(run())
+
+
+def test_sarvam_asr_posts_multipart_audio():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["key"] = request.headers.get("api-subscription-key")
+        captured["body"] = request.content
+        return httpx.Response(200, json={"transcript": "  मुझे अपॉइंटमेंट चाहिए  "})
+
+    async def chunks():
+        yield b"audio-part-1"
+        yield b"audio-part-2"
+
+    async def run():
+        async with _mock_client(handler) as client:
+            asr = SarvamAIASRAdapter("sarvam-key", client=client)
+            return await asr.transcribe_stream(chunks(), "hi")
+
+    transcript = asyncio.run(run())
+    assert transcript == "मुझे अपॉइंटमेंट चाहिए"
+    assert captured["url"] == "https://api.sarvam.ai/speech-to-text"
+    assert captured["key"] == "sarvam-key"
+    assert b"audio-part-1audio-part-2" in captured["body"]
+    assert b"hi-IN" in captured["body"]
+
+
+def test_sarvam_asr_requires_key_and_audio():
     async def chunks():
         yield b"audio"
 
-    transcript = asyncio.run(asr.transcribe_stream(chunks(), "hi"))
-    audio = asyncio.run(tts.synthesize("नमस्ते", "hi"))
-    assert transcript and isinstance(audio, bytes)
+    with pytest.raises(ProviderError, match="not configured"):
+        asyncio.run(SarvamAIASRAdapter("").transcribe_stream(chunks(), "hi"))
+
+    async def empty():
+        if False:
+            yield b""
+
+    with pytest.raises(ProviderError, match="No audio"):
+        asyncio.run(SarvamAIASRAdapter("key").transcribe_stream(empty(), "hi"))
+
+
+def test_sarvam_tts_decodes_base64_audio():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["key"] = request.headers.get("api-subscription-key")
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"audios": [base64.b64encode(b"RIFFwav").decode()]})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            tts = SarvamaiTTSAdapter("sarvam-key", client=client)
+            return await tts.synthesize("नमस्ते", "hi")
+
+    audio = asyncio.run(run())
+    assert audio == b"RIFFwav"
+    assert captured["url"] == "https://api.sarvam.ai/text-to-speech"
+    assert captured["key"] == "sarvam-key"
+    assert captured["body"]["target_language_code"] == "hi-IN"
+    assert captured["body"]["inputs"] == ["नमस्ते"]
+    assert captured["body"]["model"] == "bulbul:v2"
+
+
+def test_sarvam_tts_errors():
+    with pytest.raises(ProviderError, match="not configured"):
+        asyncio.run(SarvamaiTTSAdapter("").synthesize("hi", "hi"))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"audios": []})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            await SarvamaiTTSAdapter("key", client=client).synthesize("hi", "hi")
+
+    with pytest.raises(ProviderError, match="audios"):
+        asyncio.run(run())
+
+
+def test_twilio_messaging_sends_sms_over_rest():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("authorization")
+        captured["form"] = dict(httpx.QueryParams(request.content.decode()))
+        return httpx.Response(201, json={"sid": "SM123"})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            msg = TwilioMessagingAdapter(
+                account_sid="AC123",
+                auth_token="tok",
+                from_number="+14155550100",
+                client=client,
+            )
+            return await msg.send_sms("+919999999999", "hello", "en")
+
+    sid = asyncio.run(run())
+    assert sid == "SM123"
+    assert captured["url"] == "https://api.twilio.com/2010-04-01/Accounts/AC123/Messages.json"
+    assert captured["auth"].startswith("Basic ")
+    assert captured["form"] == {
+        "From": "+14155550100",
+        "To": "+919999999999",
+        "Body": "hello",
+    }
+
+
+def test_twilio_messaging_whatsapp_uses_messaging_service_or_number():
+    forms = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        forms.append(dict(httpx.QueryParams(request.content.decode())))
+        return httpx.Response(201, json={"sid": "SM456"})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            svc = TwilioMessagingAdapter(
+                account_sid="AC1",
+                auth_token="tok",
+                from_number="+1415",
+                wa_from="+14155238886",
+                twilio_wam_sid="MG1",
+                client=client,
+            )
+            await svc.send_whatsapp("+9199", "hi", "hi")
+            num = TwilioMessagingAdapter(
+                account_sid="AC1",
+                auth_token="tok",
+                from_number="+1415",
+                client=client,
+            )
+            await num.send_whatsapp("+9199", "hi", "hi")
+
+    asyncio.run(run())
+    assert forms[0]["MessagingServiceSid"] == "MG1"
+    assert forms[0]["To"] == "whatsapp:+9199"
+    assert "From" not in forms[0]
+    assert forms[1]["From"] == "whatsapp:+1415"
+
+
+def test_twilio_messaging_config_errors():
+    with pytest.raises(ProviderError, match="TWILIO_ACCOUNT_SID"):
+        asyncio.run(
+            TwilioMessagingAdapter(auth_token="tok", from_number="+1").send_sms("+1", "hi", "en")
+        )
+    with pytest.raises(ProviderError, match="TWILIO_AUTH_TOKEN"):
+        asyncio.run(
+            TwilioMessagingAdapter(account_sid="AC1", from_number="+1").send_sms("+1", "hi", "en")
+        )
 
 
 def test_settings_read_env_at_instantiation(monkeypatch):

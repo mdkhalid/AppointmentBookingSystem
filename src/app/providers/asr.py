@@ -1,13 +1,26 @@
 """ASR adapters — vendor-specific implementations.
 
-Placeholders (DeepgramASRPlaceholder) remain for backward compatibility.
-Vendor-specific adapters (SarvamAIASRAdapter) are the new implementations.
+`DeepgramASRPlaceholder` keeps the offline placeholder for local development.
+`SarvamAIASRAdapter` makes real HTTP calls to Sarvam AI Speech-to-Text
+(collects the streamed audio chunks into one bounded buffer per utterance and
+posts multipart audio; true WebSocket streaming + VAD is a later step).
 """
 
-import asyncio
 from collections.abc import AsyncIterator
 
-from .base import ASRProvider
+import httpx
+
+from .base import ASRProvider, ProviderError
+from .http import client_scope, endpoint
+
+MAX_AUDIO_BYTES = 10 * 1024 * 1024  # 10 MB safety cap per utterance
+
+LANG_CODES = {
+    "hi": "hi-IN",
+    "hi-in": "hi-IN",
+    "en": "en-IN",
+    "en-in": "en-IN",
+}
 
 
 # ---- Vendor-agnostic placeholder (original) ----
@@ -26,37 +39,84 @@ class DeepgramASRPlaceholder(ASRProvider):
         return "PLACEHOLDER_TRANSCRIPT"
 
 
-# ---- Vendor-specific Sarvam AI adapter ----
+# ---- Vendor-specific Sarvam AI adapter (real HTTP) ----
 class SarvamAIASRAdapter(ASRProvider):
-    """Sarvam AI streaming STT adapter.
+    """Sarvam AI Speech-to-Text adapter (Saarika).
 
-    Features:
     - Native Hindi (Devanagari) + Hinglish support
-    - Low-latency streaming with first-chunk priority
-    - Cost-effective for Indian market
-    - Grammar hints for doctor names, timestamps, common slots
+    - Sends multipart audio to `ASR_BASE_URL` (default Sarvam STT endpoint)
+    - Auth header `api-subscription-key` from `ASR_API_KEY` / `SARVAM_API_KEY`
 
-    PLACEHOLDER: `transcribe_stream` does not call the network yet.
+    .env config:
+        ASR_PROVIDER=sarvam_ai
+        ASR_BASE_URL=https://api.sarvam.ai/speech-to-text
+        ASR_MODEL=saarika:v2.5
+        ASR_API_KEY=your_sarvam_key
     """
+
+    DEFAULT_BASE_URL = "https://api.sarvam.ai/speech-to-text"
+    DEFAULT_MODEL = "saarika:v2.5"
 
     def __init__(
         self,
         api_key: str,
-        model: str = "sarvam-hindi",
+        model: str = "",
         base_url: str = "",
         sample_rate: int = 16000,
         language_code: str = "hi-IN",
+        timeout_s: float = 30.0,
+        client: httpx.AsyncClient | None = None,
     ):
         self.api_key = api_key
-        self.model = model or "sarvam-hindi"
+        self.model = model or self.DEFAULT_MODEL
         self.base_url = base_url
         self.sample_rate = sample_rate
         self.language_code = language_code
+        self.timeout_s = timeout_s
+        self._client = client
+
+    @property
+    def endpoint(self) -> str:
+        return endpoint(self.base_url, self.DEFAULT_BASE_URL, "/speech-to-text")
+
+    def _language_code(self, lang: str | None) -> str:
+        return LANG_CODES.get((lang or "").strip().lower(), self.language_code)
 
     async def transcribe_stream(self, audio_chunks: AsyncIterator[bytes], lang: str) -> str:
-        """Transcribe streaming audio chunks using Sarvam AI."""
-        await asyncio.sleep(0)
-        return "PLACEHOLDER_SARVAM_TRANSCRIPT"
+        """Collect the utterance audio and transcribe it via Sarvam AI STT."""
+        if not self.api_key:
+            raise ProviderError("SARVAM_API_KEY / ASR_API_KEY is not configured")
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in audio_chunks:
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > MAX_AUDIO_BYTES:
+                raise ProviderError("Audio utterance exceeds the 10 MB limit")
+            chunks.append(chunk)
+        audio = b"".join(chunks)
+        if not audio:
+            raise ProviderError("No audio received for transcription")
+
+        headers = {"api-subscription-key": self.api_key}
+        data = {"model": self.model, "language_code": self._language_code(lang)}
+        files = {"file": ("audio.wav", audio, "audio/wav")}
+        try:
+            async with client_scope(self._client, self.timeout_s) as client:
+                response = await client.post(self.endpoint, headers=headers, data=data, files=files)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"Sarvam ASR request failed ({type(exc).__name__})") from None
+        if response.status_code >= 400:
+            raise ProviderError(f"Sarvam ASR failed: HTTP {response.status_code}")
+        try:
+            payload = response.json()
+        except ValueError:
+            raise ProviderError("Sarvam ASR returned a non-JSON response") from None
+        transcript = payload.get("transcript") if isinstance(payload, dict) else None
+        if not isinstance(transcript, str):
+            raise ProviderError("Sarvam ASR response is missing transcript")
+        return transcript.strip()
 
     @staticmethod
     def _hindi_grams() -> dict:

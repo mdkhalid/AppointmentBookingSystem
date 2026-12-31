@@ -9,7 +9,7 @@ from ..config import settings as default_settings
 from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter
 from .base import ASRProvider, LLMProvider, MessagingProvider, TelephonyProvider, TTSProvider
 from .llm import GenericLLMPlaceholder, OpenAILLMAdapter
-from .messaging import MessagingPlaceholder, TwilioMessagingPlaceholder
+from .messaging import MessagingPlaceholder, TwilioMessagingAdapter
 from .telephony import ExotelPlaceholder, TwilioPlaceholder
 from .tts import SarvamaiTTSAdapter, SarvamTTSPlaceholder
 
@@ -40,7 +40,7 @@ TTS_REGISTRY: dict[str, type] = {
 }
 MESSAGING_REGISTRY: dict[str, type] = {
     "placeholder_twilio": MessagingPlaceholder,
-    "twilio": TwilioMessagingPlaceholder,
+    "twilio": TwilioMessagingAdapter,
     # "your_provider": ...
 }
 
@@ -92,11 +92,15 @@ def get_telephony(cfg: Settings | None = None) -> TelephonyProvider:
 
 def get_asr(cfg: Settings | None = None) -> ASRProvider:
     cfg = cfg or default_settings
+    if cfg.asr_provider == "sarvam_ai":
+        api_key = cfg.asr_api_key or cfg.sarvam_api_key
+    else:
+        api_key = cfg.asr_api_key or cfg.deepgram_api_key
     return _build(
         ASR_REGISTRY,
         cfg.asr_provider,
         "ASR",
-        api_key=cfg.asr_api_key or cfg.deepgram_api_key,
+        api_key=api_key,
         model=cfg.asr_model,
         base_url=cfg.asr_base_url,
     )
@@ -111,6 +115,7 @@ def get_tts(cfg: Settings | None = None) -> TTSProvider:
         api_key=cfg.tts_api_key or cfg.sarvam_api_key,
         model=cfg.tts_model,
         base_url=cfg.tts_base_url,
+        speaker=cfg.tts_speaker,
     )
 
 
@@ -125,4 +130,9 @@ def get_messaging(cfg: Settings | None = None) -> MessagingProvider:
         wa_phone_id=cfg.whatsapp_phone_number_id,
         twilio_waba_sid=cfg.twilio_whatsapp_business_account_sid,
         twilio_wam_sid=cfg.twilio_whatsapp_messaging_service_sid,
+        account_sid=cfg.twilio_account_sid,
+        auth_token=cfg.twilio_auth_token,
+        from_number=cfg.twilio_phone_number,
+        wa_from=cfg.twilio_whatsapp_number,
+        base_url=cfg.sms_provider_base_url,
     )

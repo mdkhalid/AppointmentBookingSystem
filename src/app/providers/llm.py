@@ -1,17 +1,19 @@
 """LLM adapters — vendor-specific implementations.
 
-The `GenericLLMPlaceholder` works for any vendor via config (`LLM_API_FORMAT`).
-`OpenAILLMAdapter` is the real OpenAI implementation; other vendors can be
-added following the same pattern.
+`GenericLLMPlaceholder` is the offline placeholder for any vendor selected via
+`LLM_API_FORMAT`. `OpenAILLMAdapter` is a real OpenAI-compatible Chat
+Completions client (OpenAI, Groq, OpenRouter, Ollama/vLLM, etc.) with strict
+JSON parsing, schema validation and token-usage reporting.
 
-PLACEHOLDER: All adapters implement the `LLMProvider` interface and are
-registered in `factory.py`'s `LLM_REGISTRY`. The `api_format` field in `.env`
-selects which mapping to use at runtime.
+Secrets come from `.env` via `config.py`; never log prompts, keys or headers.
 """
 
 import json
 
-from .base import LLMProvider
+import httpx
+
+from .base import LLMProvider, ProviderError
+from .http import client_scope, endpoint
 
 SYSTEM_PROMPT_PLACEHOLDER = """You are {agent_name}, a concise booking assistant for {clinic_name}.
 Language: {lang}. Reply ONLY in {lang}; mirror Hinglish if caller mixes.
@@ -20,6 +22,19 @@ Output JSON only:
 {"intent":"book|reschedule|cancel|faq|history|handoff|emergency|chitchat",
  "slots":{"doctor":"","date":"","time":"","patient_name":"","phone":""},
  "reply":"...","need":"none|doctor|date|time|name|phone|confirm"}"""
+
+ALLOWED_INTENTS = {
+    "book",
+    "reschedule",
+    "cancel",
+    "faq",
+    "history",
+    "handoff",
+    "emergency",
+    "chitchat",
+}
+ALLOWED_NEEDS = {"none", "doctor", "date", "time", "name", "phone", "confirm"}
+ALLOWED_SLOTS = {"doctor", "date", "time", "patient_name", "phone"}
 
 
 # ---- Vendor-agnostic placeholder (original) ----
@@ -75,17 +90,21 @@ class GenericLLMPlaceholder(LLMProvider):
         return f"Call summary placeholder for {compact_state.get('call_id')}"
 
 
-# ---- OpenAI-compatible adapter (request mapping still a placeholder) ----
+# ---- OpenAI-compatible adapter (real HTTP) ----
 class OpenAILLMAdapter(LLMProvider):
-    """OpenAI GPT-4o-mini / GPT-4 adapter with structured JSON output.
+    """OpenAI-compatible Chat Completions adapter with JSON-schema validation.
 
-    Request mapping uses the OpenAI Chat Completions API with
-    `response_format: {type: "json_object"}` and the system prompt's JSON schema.
-    The HTTP call itself is not wired yet — see PLACEHOLDER below.
+    Works with OpenAI GPT-4o-mini and any OpenAI-compatible endpoint (Groq,
+    OpenRouter, Ollama, vLLM) by setting `LLM_BASE_URL` / `LLM_MODEL`.
+    `response_format: {"type": "json_object"}` is sent to enforce structured
+    output; the parsed payload is validated and clamped before the orchestrator
+    sees it. Token counts from `usage` are returned for accurate telemetry.
 
     Cost: ~₹0.001 per call (1.3k input + 240 output tokens at current rates).
     Latency: Typically 200-800ms p95.
     """
+
+    DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
     def __init__(
         self,
@@ -94,15 +113,88 @@ class OpenAILLMAdapter(LLMProvider):
         base_url: str = "",
         api_format: str = "openai_compatible",
         max_output_tokens: int = 160,
+        timeout_s: float = 20.0,
+        client: httpx.AsyncClient | None = None,
     ):
         self.api_key = api_key
-        self.model = model
-        self.base_url = base_url
+        self.model = model or "gpt-4o-mini"
+        self.base_url = base_url or self.DEFAULT_BASE_URL
         self.api_format = api_format
         self.max_output_tokens = max_output_tokens
+        self.timeout_s = timeout_s
+        self._client = client
+
+    @property
+    def endpoint(self) -> str:
+        return endpoint(
+            self.base_url, f"{self.DEFAULT_BASE_URL}/chat/completions", "/chat/completions"
+        )
+
+    async def _chat(self, payload: dict) -> tuple[str, dict]:
+        if not self.api_key:
+            raise ProviderError("LLM_API_KEY is not configured")
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        try:
+            async with client_scope(self._client, self.timeout_s) as client:
+                response = await client.post(self.endpoint, headers=headers, json=payload)
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"LLM request failed ({type(exc).__name__})") from None
+        if response.status_code >= 400:
+            raise ProviderError(f"LLM request failed: HTTP {response.status_code}")
+        try:
+            data = response.json()
+        except ValueError:
+            raise ProviderError("LLM returned a non-JSON response") from None
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError):
+            raise ProviderError("LLM response is missing choices[0].message.content") from None
+        if not isinstance(content, str):
+            raise ProviderError("LLM response content is not text")
+        usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        return content, usage
+
+    @staticmethod
+    def _parse_json_content(content: str) -> dict:
+        text = content.strip()
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            text = "\n".join(lines).strip()
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            raise ProviderError("LLM response was not valid JSON") from None
+        if not isinstance(parsed, dict):
+            raise ProviderError("LLM response must be a JSON object")
+        return parsed
+
+    @staticmethod
+    def _sanitize(parsed: dict) -> dict:
+        raw_intent = parsed.get("intent")
+        intent = raw_intent if raw_intent in ALLOWED_INTENTS else "chitchat"
+
+        raw_slots = parsed.get("slots") if isinstance(parsed.get("slots"), dict) else {}
+        slots: dict[str, str] = {}
+        for key, value in raw_slots.items():
+            if key in ALLOWED_SLOTS and value not in (None, ""):
+                text = str(value).strip()
+                if text:
+                    slots[key] = text[:120]
+
+        raw_need = parsed.get("need")
+        need = raw_need if raw_need in ALLOWED_NEEDS else "none"
+        reply = parsed.get("reply")
+        reply_text = reply.strip()[:500] if isinstance(reply, str) else ""
+        return {"intent": intent, "slots": slots, "reply": reply_text, "need": need}
 
     async def extract_turn(self, system_prompt: str, compact_state: dict, transcript: str) -> dict:
-        # Build the Chat Completions API payload
         payload = {
             "model": self.model,
             "max_tokens": self.max_output_tokens,
@@ -114,35 +206,29 @@ class OpenAILLMAdapter(LLMProvider):
                 {"role": "user", "content": transcript},
             ],
         }
-        # PLACEHOLDER: actual HTTP call would use:
-        # async with httpx.AsyncClient() as client:
-        #     resp = await client.post(
-        #         f"{self.base_url}/chat/completions",
-        #         headers={"Authorization": f"Bearer {self.api_key}"},
-        #         json=payload,
-        #     )
-        #     data = resp.json()
-        #     content = data["choices"][0]["message"]["content"]
-        #     parsed = json.loads(content)  # enforce structured output
-        #     return {
-        #         "intent": parsed.get("intent", "chitchat"),
-        #         "slots": parsed.get("slots", {}),
-        #         "reply": parsed.get("reply", ""),
-        #         "need": parsed.get("need", "none"),
-        #     }
-
-        # PLACEHOLDER: for now, return a structured placeholder that the orchestrator
-        # can work with, without actually calling OpenAI.
-        return {
-            "intent": "chitchat",
-            "slots": {},
-            "reply": "PLACEHOLDER — OpenAI adapter ready; set OPENAI_API_KEY in .env",
-            "need": "none",
-            "_api_format": "openai_compatible",
-            "_request_preview": payload,
-        }
+        content, usage = await self._chat(payload)
+        parsed = self._parse_json_content(content)
+        result = self._sanitize(parsed)
+        tokens_in = usage.get("prompt_tokens")
+        tokens_out = usage.get("completion_tokens")
+        if isinstance(tokens_in, int) and isinstance(tokens_out, int):
+            result["tokens_in"] = tokens_in
+            result["tokens_out"] = tokens_out
+        return result
 
     async def summarize_call(self, compact_state: dict) -> str:
-        # PLACEHOLDER: one end-of-call summary call
-        # In production: call OpenAI with a summary prompt
-        return f"Call summary placeholder for {compact_state.get('call_id')}"
+        messages = [
+            {
+                "role": "system",
+                "content": "Summarize this clinic call in two short sentences. Plain text only.",
+            },
+            {"role": "user", "content": json.dumps(compact_state, ensure_ascii=False)[:4000]},
+        ]
+        payload = {
+            "model": self.model,
+            "max_tokens": self.max_output_tokens,
+            "temperature": 0.2,
+            "messages": messages,
+        }
+        content, _ = await self._chat(payload)
+        return content.strip()[:500]

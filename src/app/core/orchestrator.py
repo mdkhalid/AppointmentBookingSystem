@@ -4,6 +4,7 @@ Only INTENT / SLOT_FILL ambiguity calls the LLM. Greetings, safety, slot parsing
 confirmations, history lookup and FAQ templates cost 0 LLM tokens.
 """
 
+import logging
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -21,6 +22,8 @@ from .state_machine import (
     needs_llm,
     next_state,
 )
+
+logger = logging.getLogger(__name__)
 
 TEMPLATES = {
     "hi": {
@@ -194,35 +197,44 @@ class TurnOrchestrator:
                     handoff = True
                     need_llm = False
                 elif need_llm:
-                    result = await self.llm.extract_turn(
-                        self._system_prompt(), s.compact_context(), raw
-                    )
-                    llm_called = True
-                    s.tokens_used += self._estimate_tokens(raw, result)
-                    intent = result.get("intent", "chitchat")
-                    if intent in (
-                        "book",
-                        "reschedule",
-                        "cancel",
-                        "history",
-                        "faq",
-                        "handoff",
-                        "emergency",
-                    ):
-                        s.slots["intent"] = intent
-                    for k, v in (result.get("slots") or {}).items():
-                        if v and not s.slots.get(k):
-                            s.slots[k] = v
-                    if intent in ("emergency", "handoff"):
+                    try:
+                        result = await self.llm.extract_turn(
+                            self._system_prompt(), s.compact_context(), raw
+                        )
+                    except Exception:
+                        # Never leak provider details to the caller; route to a human.
+                        logger.exception("LLM provider failed; routing call to handoff")
                         s.state = State.HANDOFF
-                        reply = self._t(s, intent)
+                        reply = self._t(s, "handoff")
                         handoff = True
-                    elif intent == "history":
-                        s.state = State.HISTORY
-                        reply = self._t(s, "ask_phone") if not s.slots.get("phone") else "..."
-                    else:
-                        reply = result.get("reply") or self._t(s, "repeat")
-                        s.state = next_state(s.state, intent, s.slots)
+                        result = None
+                    if result is not None:
+                        llm_called = True
+                        s.tokens_used += self._estimate_tokens(raw, result)
+                        intent = result.get("intent", "chitchat")
+                        if intent in (
+                            "book",
+                            "reschedule",
+                            "cancel",
+                            "history",
+                            "faq",
+                            "handoff",
+                            "emergency",
+                        ):
+                            s.slots["intent"] = intent
+                        for k, v in (result.get("slots") or {}).items():
+                            if v and not s.slots.get(k):
+                                s.slots[k] = v
+                        if intent in ("emergency", "handoff"):
+                            s.state = State.HANDOFF
+                            reply = self._t(s, intent)
+                            handoff = True
+                        elif intent == "history":
+                            s.state = State.HISTORY
+                            reply = self._t(s, "ask_phone") if not s.slots.get("phone") else "..."
+                        else:
+                            reply = result.get("reply") or self._t(s, "repeat")
+                            s.state = next_state(s.state, intent, s.slots)
 
                 # Missing patient details — ask one at a time (0 tokens)
                 if s.state in (State.SLOT_FILL, State.AVAILABILITY) and not handoff:
@@ -292,7 +304,11 @@ class TurnOrchestrator:
 
     @staticmethod
     def _estimate_tokens(transcript: str, result: dict) -> int:
-        """PLACEHOLDER estimate until the real LLM adapter returns usage counts."""
+        """Use provider-reported usage when available, else a rough character estimate."""
+        tokens_in = result.get("tokens_in")
+        tokens_out = result.get("tokens_out")
+        if isinstance(tokens_in, int) and isinstance(tokens_out, int):
+            return tokens_in + tokens_out
         return max(1, (len(transcript) + len(str(result))) // 4)
 
     @staticmethod

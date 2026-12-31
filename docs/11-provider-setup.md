@@ -4,13 +4,15 @@
 
 ## 11.1 The five swappable capabilities
 
-| Capability | Env selector | Interface | Placeholder keys in `factory.py` |
-|------------|--------------|-----------|----------------------------------|
-| Telephony / calls | `TELEPHONY_PROVIDER` | `TelephonyProvider` | `placeholder_twilio`, `placeholder_exotel` |
-| Speech-to-text | `ASR_PROVIDER` | `ASRProvider` | `placeholder_deepgram` |
-| Language model | `LLM_PROVIDER` | `LLMProvider` | `placeholder_generic` |
-| Text-to-speech | `TTS_PROVIDER` | `TTSProvider` | `placeholder_sarvam` |
-| SMS / WhatsApp | `MESSAGING_PROVIDER` | `MessagingProvider` | `placeholder_twilio` |
+| Capability | Env selector | Interface | Registered keys in `factory.py` | Network calls |
+|------------|--------------|-----------|--------------------------------|---------------|
+| Telephony / calls | `TELEPHONY_PROVIDER` | `TelephonyProvider` | `placeholder_twilio`, `placeholder_exotel` | Placeholder only |
+| Speech-to-text | `ASR_PROVIDER` | `ASRProvider` | `placeholder_deepgram`, `sarvam_ai` | `sarvam_ai` = real HTTP (multipart audio → transcript) |
+| Language model | `LLM_PROVIDER` | `LLMProvider` | `placeholder_generic`, `openai` | `openai` = real HTTP (OpenAI-compatible Chat Completions, JSON validated) |
+| Text-to-speech | `TTS_PROVIDER` | `TTSProvider` | `placeholder_sarvam`, `sarvam_ai` | `sarvam_ai` = real HTTP (base64 WAV decoded) |
+| SMS / WhatsApp | `MESSAGING_PROVIDER` | `MessagingProvider` | `placeholder_twilio`, `twilio` | `twilio` = real REST (SMS + WhatsApp) |
+
+> Placeholder keys make no network calls and are the default in `.env.example`, so local dev/tests work offline. Real adapters read their keys from `.env`; calls raise `ProviderError` with status-only messages (never keys, prompts or transcripts).
 
 ## 11.2 Quick start with your accounts
 

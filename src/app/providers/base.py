@@ -4,6 +4,14 @@ from collections.abc import AsyncIterator
 from typing import Protocol
 
 
+class ProviderError(RuntimeError):
+    """Raised when a provider call fails (network, status or invalid response).
+
+    Messages include only status/type information — never API keys, auth
+    headers, prompts or transcripts.
+    """
+
+
 class TelephonyProvider(Protocol):
     async def answer(self, call_sid: str) -> dict: ...
     async def start_audio_stream(self, call_sid: str, ws_url: str) -> dict: ...
