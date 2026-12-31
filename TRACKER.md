@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: `e9546d1`
+**Last updated**: `e399ea3`
 
 ## Status legend
 `[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
@@ -35,12 +35,12 @@
 | P1-6 | Deterministic slot parser & state machine | [x] | 12d7e59 | Hinglish fixes from test failures |
 | P1-7 | Turn orchestrator (deterministic routing + token budget) | [x] | 1a91f84 | `core/orchestrator.py`, `/v1/turn`; LLM remains placeholder |
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
-| P1-9 | Unit + API test suite | [x] | e9546d1 | 79 tests passing (domain, API, orchestrator, persistence, security, providers, reminders, auth) |
+| P1-9 | Unit + API test suite | [x] | e399ea3 | 85 tests passing (domain, API, orchestrator, persistence, security, providers, telephony, reminders, auth) |
 
 ## Phase 1 — Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
-| P1-10 | Telephony webhook + WebSocket audio | [~] | Commit M | HMAC webhook, tenant lookup, call records, handoff + `/ws/call/{id}` route wired; audio/ASR/TTS adapters are still placeholders (no live media stream) |
+| P1-10 | Telephony webhook + WebSocket audio | [~] | e399ea3 | Real `twilio` telephony adapter (TwiML `<Connect><Stream>` answer + Calls REST end/transfer/stream); webhook returns TwiML when enabled, signed short-lived WS token when `JWT_SECRET` set; `/ws/call/{id}` now runs ASR → orchestrator → TTS and syncs call records. Still pending: Twilio Media Streams JSON/mulaw framing, VAD, recordings |
 | P1-11 | ASR streaming + VAD | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP multipart calls (10 MB cap, `hi-IN`/`en-IN`); true WebSocket streaming + VAD still pending |
 | P1-12 | LLM adapter + JSON schema validation | [x] | e9546d1 | `openai` adapter calls OpenAI-compatible `/chat/completions` with JSON mode, fenced-JSON parsing, allow-list sanitization, usage-token reporting, provider errors routed to handoff |
 | P1-13 | TTS streaming | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP calls (bulbul models, base64 WAV decoded, speaker/rate configurable); chunked streaming still pending |
@@ -64,7 +64,7 @@
 ## Provider placeholder status
 | Capability | Selector | Adapter | Status |
 |------------|----------|---------|--------|
-| Telephony | `TELEPHONY_PROVIDER` | `placeholder_twilio` / `placeholder_exotel` | Placeholder (no network call yet) |
+| Telephony | `TELEPHONY_PROVIDER` | `placeholder_twilio` / `placeholder_exotel` / `twilio` | `twilio`: TwiML answer + Calls REST; Exotel/placeholder = no network calls |
 | ASR | `ASR_PROVIDER` | `placeholder_deepgram` / `sarvam_ai` | `sarvam_ai`: real HTTP (non-streaming multipart) |
 | LLM | `LLM_PROVIDER` | `placeholder_generic` / `openai` | `openai`: real HTTP (OpenAI-compatible, JSON validated) |
 | TTS | `TTS_PROVIDER` | `placeholder_sarvam` / `sarvam_ai` | `sarvam_ai`: real HTTP (base64 WAV) |
@@ -85,6 +85,7 @@
 | acf72b4 | fix(providers): wire env config, factory adapters, reminders and tooling |
 | 99bd6e8 | feat(auth): tenant-scoped JWT auth, role checks and RLS policies |
 | e9546d1 | feat(providers): real HTTP adapters for LLM, Sarvam ASR/TTS and Twilio messaging |
+| e399ea3 | feat(telephony): real Twilio TwiML/REST adapter, WebSocket orchestrator pipeline and calls upsert |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` — compare Sarvam AI / Deepgram / OpenAI / Google options
@@ -94,7 +95,7 @@
 5. Add a scheduler/cron job that calls `POST /v1/tenants/{tenant_id}/reminders/run` (or `check_and_send_reminders`), authenticated with an admin/platform token
 6. Add analytics patient portal and voice reschedule/cancel flow.
 7. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
-8. Real telephony calls (Twilio/Exotel REST + media stream) and true streaming ASR/TTS with VAD.
+8. Twilio Media Streams protocol handling (base64 mulaw frames), VAD/turn-taking, recordings, true streaming ASR/TTS, and an Exotel adapter.
 
 ## Recent progress
 - `config.py` now loads `.env` via `python-dotenv` and reads env vars when `Settings()` is instantiated; added ASR/TTS/Twilio fields
@@ -112,6 +113,9 @@
 - Dashboard accepts a staff/admin bearer token in Settings and sends it on API calls; `/health` reports `auth_required`
 - Provider adapters now make real HTTP calls via shared `httpx` helper (`providers/http.py`): OpenAI-compatible LLM with JSON mode/validation + usage tokens, Sarvam ASR/TTS, Twilio SMS/WhatsApp; errors raise `ProviderError` with status-only messages, and LLM failures hand off to a human
 - 79 tests passing (provider adapter tests now use `httpx.MockTransport` instead of offline placeholder expectations)
+- Telephony: `TELEPHONY_PROVIDER=twilio` now returns real TwiML `<Connect><Stream>` from `/webhook/incoming` and uses the Twilio Calls REST API for stream/end/transfer; webhook appends a short-lived tenant-scoped WS token when `JWT_SECRET` is set
+- `/ws/call/{call_id}` now routes audio through ASR → per-tenant orchestrator → TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
+- Postgres `add_call` is now an upsert (`ON CONFLICT (id) DO UPDATE`) so call/handoff updates persist; 85 tests passing
 
 ## Recommended stack (cost + quality)
 - ASR: Sarvam AI (best Hindi + Hinglish, lowest India cost)
