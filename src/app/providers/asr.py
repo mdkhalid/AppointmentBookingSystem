@@ -6,14 +6,15 @@
 posts multipart audio; true WebSocket streaming + VAD is a later step).
 """
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from urllib.parse import urlencode
 
 import httpx
 import websockets
-from ..telephony.media import SAMPLE_RATE
 
+from ..telephony.media import SAMPLE_RATE
 from .base import ASRProvider, ProviderError
 from .http import client_scope, endpoint
 
