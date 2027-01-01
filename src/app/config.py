@@ -128,6 +128,19 @@ class Settings:
     )
     admin_api_token: str = field(default_factory=lambda: _env("ADMIN_API_TOKEN"))
     jwt_secret: str = field(default_factory=lambda: _env("JWT_SECRET"))
+    portal_base_url: str = field(
+        default_factory=lambda: (
+            _env("PORTAL_BASE_URL") or _env("PUBLIC_BASE_URL", "https://example.invalid")
+        )
+    )
+    portal_link_ttl_minutes: int = field(
+        default_factory=lambda: _int_env("PORTAL_LINK_TTL_MINUTES", 15)
+    )
+
+    @property
+    def portal_signing_secret(self) -> str:
+        """Portal links reuse the configured JWT or webhook secret (never a hardcoded key)."""
+        return self.jwt_secret or self.webhook_signing_secret
 
     @property
     def auth_configured(self) -> bool:

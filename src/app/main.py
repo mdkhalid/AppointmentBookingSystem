@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from .api.auth import authenticate_ws_token
 from .api.deps import get_orchestrator_for, get_repo
+from .api.portal import router as portal_router
 from .api.routes import router as api_router
 from .config import settings
 from .core.errors import DomainError, NotFoundError
@@ -47,6 +48,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(api_router)
+app.include_router(portal_router)
 
 
 @app.exception_handler(DomainError)

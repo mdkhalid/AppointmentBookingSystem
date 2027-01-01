@@ -12,12 +12,13 @@ from datetime import UTC, date, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from ..config import settings
 from ..core.availability import clinic_tz, get_slots
 from ..core.booking import BookingService
 from ..core.errors import NotFoundError
 from ..core.models import CallRecord
 from ..core.repository import Repository
-from ..core.security import Principal
+from ..core.security import Principal, TokenError, create_portal_token
 from ..providers.base import MessagingProvider
 from ..reminders import check_and_send_reminders, handle_confirmation_ivr
 from .auth import (
@@ -28,7 +29,7 @@ from .auth import (
     resolve_tenant,
 )
 from .deps import get_booking, get_messaging, get_orchestrator_for, get_repo
-from .schemas import BookingCreate, CallCreate, CancelRequest, RescheduleRequest
+from .schemas import BookingCreate, CallCreate, CancelRequest, HistoryLinkRequest, RescheduleRequest
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["ClinicAI"])
@@ -330,6 +331,39 @@ def history_by_phone(
     if not phone:
         raise HTTPException(422, "phone is required")
     return svc.history(tenant_id, phone)
+
+
+@router.post("/patients/history-link")
+async def create_patient_history_link(
+    body: HistoryLinkRequest,
+    principal: Principal = Depends(require_manager),
+    messaging_provider: MessagingProvider = Depends(get_messaging),
+    repo: Repository = Depends(get_repo),
+):
+    """Issue a short-lived signed 'My history' link (doc 10 A10.3); link is the auth."""
+    tenant_id = resolve_tenant(principal, body.tenant_id)
+    _tenant_or_404(repo, tenant_id)
+    secret = settings.portal_signing_secret
+    if not secret:
+        raise HTTPException(
+            503, "Patient history links require JWT_SECRET or WEBHOOK_SIGNING_SECRET"
+        )
+    ttl_s = settings.portal_link_ttl_minutes * 60
+    try:
+        token = create_portal_token(tenant_id, body.phone, secret, ttl_s=ttl_s)
+    except TokenError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    base = settings.portal_base_url.rstrip("/")
+    url = f"{base}/portal/history?token={token}"
+    sent = False
+    if body.send_sms:
+        text = f"ClinicAI:View your appointment & call history / अपना इतिहास देखें: {url}"
+        try:
+            await messaging_provider.send_sms(to=body.phone, text=text, lang=body.lang)
+            sent = True
+        except Exception:
+            logger.exception("Failed to send history link to %s", body.phone)
+    return {"url": url, "expires_in_s": ttl_s, "sent": sent}
 
 
 @router.get("/patients/{patient_id}/history")

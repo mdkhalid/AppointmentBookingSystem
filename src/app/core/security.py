@@ -178,3 +178,72 @@ def decode_access_token(token: str, secret: str, now: float | None = None) -> Pr
     if role not in _JWT_ROLES:
         raise TokenError("Invalid role claim")
     return Principal(subject=subject, role=role, tenant_id=tenant_id)
+
+
+# ---- Patient self-service history links (doc 10 A10.3) ----
+# A portal token is a short-lived, phone-scoped HS256 JWT with typ="portal".
+# It is NOT an API bearer token: `decode_access_token` rejects typ != "JWT",
+# and `decode_portal_token` rejects typ != "portal".
+
+
+def create_portal_token(
+    tenant_id: str,
+    phone: str,
+    secret: str,
+    ttl_s: int = 900,
+    now: float | None = None,
+) -> str:
+    """Create a signed, expiring patient-history link token (default 15 min)."""
+    if not secret:
+        raise TokenError("Portal link secret is not configured")
+    if not tenant_id or not phone:
+        raise TokenError("tenant_id and phone are required")
+    issued_at = int(now if now is not None else time.time())
+    header = {"alg": "HS256", "typ": "portal"}
+    payload = {
+        "tenant_id": tenant_id,
+        "phone": phone,
+        "purpose": "patient_history",
+        "iat": issued_at,
+        "exp": issued_at + int(ttl_s),
+    }
+    header_b64 = _b64encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+    payload_b64 = _b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
+    signature = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{header_b64}.{payload_b64}.{_b64encode(signature)}"
+
+
+def decode_portal_token(token: str, secret: str, now: float | None = None) -> tuple[str, str]:
+    """Verify a portal token and return `(tenant_id, phone)`; raises `TokenError`."""
+    if not secret or not token:
+        raise TokenError("Missing token or secret")
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise TokenError("Malformed token")
+    header_b64, payload_b64, signature_b64 = parts
+    header = _json_segment(header_b64)
+    if header.get("alg") != "HS256" or header.get("typ") != "portal":
+        raise TokenError("Unsupported token type")
+    try:
+        provided_signature = _b64decode(signature_b64)
+    except (ValueError, binascii.Error) as exc:
+        raise TokenError("Malformed token signature") from exc
+    expected_signature = hmac.new(
+        secret.encode("utf-8"), f"{header_b64}.{payload_b64}".encode("ascii"), hashlib.sha256
+    ).digest()
+    if not hmac.compare_digest(expected_signature, provided_signature):
+        raise TokenError("Invalid token signature")
+
+    payload = _json_segment(payload_b64)
+    exp = payload.get("exp")
+    current = now if now is not None else time.time()
+    if not isinstance(exp, (int, float)) or exp <= current:
+        raise TokenError("Token expired")
+    if payload.get("purpose") != "patient_history":
+        raise TokenError("Invalid token purpose")
+    tenant_id = payload.get("tenant_id")
+    phone = payload.get("phone")
+    if not isinstance(tenant_id, str) or not tenant_id or not isinstance(phone, str) or not phone:
+        raise TokenError("Token is missing required claims")
+    return tenant_id, phone

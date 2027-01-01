@@ -27,6 +27,13 @@ class CancelRequest(BaseModel):
     actor: str = "voice_agent"
 
 
+class HistoryLinkRequest(BaseModel):
+    tenant_id: str | None = None
+    phone: str = Field(min_length=10, max_length=20)
+    lang: str = "hi"
+    send_sms: bool = True
+
+
 class CallCreate(BaseModel):
     tenant_id: str | None = None
     call_id: str | None = None

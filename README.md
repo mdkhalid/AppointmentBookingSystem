@@ -48,6 +48,7 @@ Offline placeholders stay the default so local tests need no external accounts; 
 | Telephony | `src/app/providers/telephony.py` | Real Twilio TwiML answer + Calls REST (end/transfer/stream); Exotel placeholder |
 | Webhook + WebSocket audio | `src/app/main.py` | HMAC signature, tenant lookup, TwiML or JSON answer; WS feeds ASR → orchestrator → TTS |
 | Reminders | `src/app/reminders.py`, `scheduler.py` | Deduped SMS reminders (per tenant/appointment); enable in-process sweep with `REMINDER_SCHEDULER_ENABLED=true` or call `POST /v1/tenants/{id}/reminders/run` from cron |
+| Patient history portal | `src/app/api/portal.py`, `core/security.py` | Bilingual hi/en "My history" page at `/portal/history?token=...` via short-lived phone/tenant-scoped signed links issued by `POST /v1/patients/history-link` (requires `JWT_SECRET` or `WEBHOOK_SIGNING_SECRET`) |
 | Postgres + Redis persistence | `src/app/db/schema.sql`, `postgres_repository.py`, `redis_session.py` | Implemented with RLS context; run schema on Postgres |
 | Cost/rate figures | Docs 06, 08, 11 worksheet | Phase 0 vendor validation |
 
