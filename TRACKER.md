@@ -4,7 +4,7 @@
 
 **Current phase**: Phase 1 â€” MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: `4979f0d`
+**Last updated**: `b49e153`
 
 ## Status legend
 `[ ]` Not started Â· `[~]` In progress Â· `[x]` Done Â· `[!]` Blocked
@@ -59,7 +59,7 @@
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P3-1 | Outbound reminders & confirmation IVR | [x] | 1fd8472 | Reminder service + endpoints wired; per-appointment dedupe; in-process scheduler (`REMINDER_SCHEDULER_ENABLED=true`, `REMINDER_INTERVAL_MINUTES`) sweeping active tenants; external cron can call `/v1/tenants/{id}/reminders/run`; real Twilio messaging available |
-| P3-2 | Analytics dashboard & patient portal | [~] | â€” | Repository analytics + `/v1/analytics/overview` and dashboard analytics panel ready; patient portal not built |
+| P3-2 | Analytics dashboard & patient portal | [x] | b49e153 | Repository analytics + /v1/analytics/overview, dashboard analytics panel; bilingual patient self-service portal /portal/history via 15-min phone/tenant-scoped signed links (POST /v1/patients/history-link, SMS delivery) |
 
 ## Provider placeholder status
 | Capability | Selector | Adapter | Status |
@@ -92,6 +92,7 @@
 | f3dfd32 | feat(dashboard): add tenant selection and tenant-scoped refresh |
 | 4979f0d | feat(dashboard): hide admin panels by token role |
 | 7c3ee36 | docs(tracker): record dashboard tenant/role UX progress |
+| b49e153 | feat(portal): signed patient history links and bilingual self-service portal |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` â€” compare Sarvam AI / Deepgram / OpenAI / Google options
@@ -122,6 +123,7 @@
 - `/ws/call/{call_id}` now routes audio through ASR â†’ per-tenant orchestrator â†’ TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
 - Postgres `add_call` is now an upsert (`ON CONFLICT (id) DO UPDATE`) so call/handoff updates persist; 85 tests passing
 - Reminders: each appointment is reminded once per window (tenant-scoped idempotency key); new `src/app/scheduler.py` sweeps all active tenants and starts automatically with `REMINDER_SCHEDULER_ENABLED=true` via FastAPI lifespan; 89 tests passing
+- Patient portal (P3-2): POST /v1/patients/history-link issues a 15-minute phone/tenant-scoped HS256 portal token (	yp=portal, distinct from staff bearer tokens), optionally sends it by SMS, and /portal/history?token=... renders bilingual (hi/en) appointments, call history and change trail with HTML escaping; 95 tests passing
 - Voice reschedule/cancel: orchestrator detects reschedule/cancel requests deterministically (Hindi/English + LLM fallback intent), locates the caller's next confirmed appointment, reads back the time/doctor, and cancels or rebooks on "yes"/"haan" with 0 extra LLM tokens; already-cancelled reschedule targets fall back to lookup; `parse_time` ignores numeric date tokens; 92 tests passing
 
 ## Recommended stack (cost + quality)
