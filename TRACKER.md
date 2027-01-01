@@ -88,6 +88,10 @@
 | e399ea3 | feat(telephony): real Twilio TwiML/REST adapter, WebSocket orchestrator pipeline and calls upsert |
 | 1fd8472 | feat(reminders): deduped reminder delivery and in-process scheduler |
 | f2acc9f | feat(voice): reschedule/cancel intents in orchestrator and date-safe time parsing |
+| 33d4c69 | test: make booking fixtures weekday-safe for fixed-date environments |
+| f3dfd32 | feat(dashboard): add tenant selection and tenant-scoped refresh |
+| 4979f0d | feat(dashboard): hide admin panels by token role |
+| 7c3ee36 | docs(tracker): record dashboard tenant/role UX progress |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` â€” compare Sarvam AI / Deepgram / OpenAI / Google options
