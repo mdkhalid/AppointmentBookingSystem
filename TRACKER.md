@@ -40,10 +40,10 @@
 ## Phase 1 â€” Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
-| P1-10 | Telephony webhook + WebSocket audio | [~] | e399ea3 | Real `twilio` telephony adapter (TwiML `<Connect><Stream>` answer + Calls REST end/transfer/stream); webhook returns TwiML when enabled, signed short-lived WS token when `JWT_SECRET` set; `/ws/call/{id}` now runs ASR â†’ orchestrator â†’ TTS and syncs call records. Still pending: Twilio Media Streams JSON/mulaw framing, VAD, recordings |
-| P1-11 | ASR streaming + VAD | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP multipart calls (10 MB cap, `hi-IN`/`en-IN`); true WebSocket streaming + VAD still pending |
+| P1-10 | Telephony webhook + WebSocket audio | [~] | 1a3652a | Real 	wilio telephony adapter (TwiML <Connect><Stream> answer + Calls REST end/transfer/stream, Recordings REST for consented recording); HMAC webhook, signed short-lived WS token; /ws/call/{id} now parses Twilio Media Streams JSON/base64 mulaw, DTMF, mark/stop, chunked outbound playback, clear on handoff. Still pending: real Exotel REST adapter |
+| P1-11 | ASR streaming + VAD | [~] | 1a3652a | Energy-based VAD (src/app/telephony/media.py) segments 8 kHz PCM16 into utterances with silence/min/max controls; ASR receives a stream of 20 ms PCM chunks, but sarvam_ai still uses multipart HTTP per utterance (vendor WebSocket streaming pending) |
 | P1-12 | LLM adapter + JSON schema validation | [x] | e9546d1 | `openai` adapter calls OpenAI-compatible `/chat/completions` with JSON mode, fenced-JSON parsing, allow-list sanitization, usage-token reporting, provider errors routed to handoff |
-| P1-13 | TTS streaming | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP calls (bulbul models, base64 WAV decoded, speaker/rate configurable); chunked streaming still pending |
+| P1-13 | TTS streaming | [~] | 1a3652a | sarvam_ai HTTP synthesis returns WAV; /ws/call/{id} converts it to 8 kHz mulaw and streams chunked media frames followed by a mark (vendor-side incremental TTS streaming pending) |
 | P1-14 | SMS/WhatsApp confirmations | [x] | e9546d1 | `twilio` adapter sends real SMS/WhatsApp via Messages REST (`From`, `MessagingServiceSid`, Basic auth) |
 | P1-15 | Postgres + Redis persistence | [x] | Commit F | `db/schema.sql`, `postgres_repository.py`, `redis_session.py`, env-selectable |
 
@@ -93,6 +93,7 @@
 | 4979f0d | feat(dashboard): hide admin panels by token role |
 | 7c3ee36 | docs(tracker): record dashboard tenant/role UX progress |
 | b49e153 | feat(portal): signed patient history links and bilingual self-service portal |
+| 1a3652a | feat(media): Twilio Media Streams framing, G.711, VAD, chunked playback and consented recordings |
 
 ## Next actions
 1. Research costs using `docs/12-cost-analysis.md` â€” compare Sarvam AI / Deepgram / OpenAI / Google options
@@ -101,7 +102,7 @@
 4. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
 5. Add analytics patient portal (`P3-2`).
 6. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
-7. Twilio Media Streams protocol handling (base64 mulaw frames), VAD/turn-taking, recordings, true streaming ASR/TTS, and an Exotel adapter.
+7. Vendor-side streaming ASR/TTS (Deepgram/Sarvam WebSockets), barge-in tuning, and a real Exotel REST adapter (call control endpoint validation).
 
 ## Recent progress
 - `config.py` now loads `.env` via `python-dotenv` and reads env vars when `Settings()` is instantiated; added ASR/TTS/Twilio fields
@@ -123,6 +124,7 @@
 - `/ws/call/{call_id}` now routes audio through ASR â†’ per-tenant orchestrator â†’ TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
 - Postgres `add_call` is now an upsert (`ON CONFLICT (id) DO UPDATE`) so call/handoff updates persist; 85 tests passing
 - Reminders: each appointment is reminded once per window (tenant-scoped idempotency key); new `src/app/scheduler.py` sweeps all active tenants and starts automatically with `REMINDER_SCHEDULER_ENABLED=true` via FastAPI lifespan; 89 tests passing
+- Media Streams (P1-10/11/13): src/app/telephony/media.py implements G.711 ?-law/PCM16 codec, 16 kHz stereo WAV ? 8 kHz ?-law resampling, Twilio JSON frame parser/builder, and energy-based VAD; /ws/call/{id} segments inbound audio, streams 20 ms PCM chunks to ASR, plays TTS back as chunked ?-law media frames + mark, handles DTMF and clear, and starts consented Twilio recordings; 101 tests passing
 - Patient portal (P3-2): POST /v1/patients/history-link issues a 15-minute phone/tenant-scoped HS256 portal token (	yp=portal, distinct from staff bearer tokens), optionally sends it by SMS, and /portal/history?token=... renders bilingual (hi/en) appointments, call history and change trail with HTML escaping; 95 tests passing
 - Voice reschedule/cancel: orchestrator detects reschedule/cancel requests deterministically (Hindi/English + LLM fallback intent), locates the caller's next confirmed appointment, reads back the time/doctor, and cancels or rebooks on "yes"/"haan" with 0 extra LLM tokens; already-cancelled reschedule targets fall back to lookup; `parse_time` ignores numeric date tokens; 92 tests passing
 
