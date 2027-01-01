@@ -45,7 +45,7 @@ Offline placeholders stay the default so local tests need no external accounts; 
 | ASR | `src/app/providers/asr.py` | Real HTTP per utterance (Sarvam); streaming/VAD pending |
 | TTS | `src/app/providers/tts.py` | Real HTTP (Sarvam Bulbul); chunked streaming pending |
 | SMS/WhatsApp | `src/app/providers/messaging.py` | Real REST (Twilio SMS + WhatsApp) |
-| Telephony | `src/app/providers/telephony.py` | Real Twilio TwiML answer + Calls REST (end/transfer/stream); Exotel placeholder |
+| Telephony | `src/app/providers/telephony.py` | Real Twilio TwiML answer + Calls REST (end/transfer/stream, consented recordings) and real Exotel v1 REST + App XML (`TELEPHONY_PROVIDER=exotel`, validate endpoints against your account) |
 | Webhook + WebSocket audio | `src/app/main.py`, `src/app/telephony/media.py` | HMAC signature, tenant lookup, TwiML or JSON answer; Twilio Media Streams JSON/base64 μ-law frames → G.711 decode → energy VAD → chunked ASR → orchestrator → TTS → chunked μ-law `media`/`mark`/`clear` playback; DTMF and consented call recording via Twilio Recordings API |
 | Reminders | `src/app/reminders.py`, `scheduler.py` | Deduped SMS reminders (per tenant/appointment); enable in-process sweep with `REMINDER_SCHEDULER_ENABLED=true` or call `POST /v1/tenants/{id}/reminders/run` from cron |
 | Patient history portal | `src/app/api/portal.py`, `core/security.py` | Bilingual hi/en "My history" page at `/portal/history?token=...` via short-lived phone/tenant-scoped signed links issued by `POST /v1/patients/history-link` (requires `JWT_SECRET` or `WEBHOOK_SIGNING_SECRET`) |

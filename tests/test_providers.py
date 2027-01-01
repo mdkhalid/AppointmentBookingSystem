@@ -20,6 +20,7 @@ from src.app.providers.messaging import (
 )
 from src.app.providers.telephony import (
     ExotelPlaceholder,
+    ExotelTelephonyAdapter,
     TwilioPlaceholder,
     TwilioTelephonyAdapter,
 )
@@ -391,6 +392,60 @@ def test_twilio_telephony_start_recording_uses_recordings_endpoint():
     url = asyncio.run(run())
     assert calls == ["https://api.twilio.com/2010-04-01/Accounts/AC123/Calls/CA123/Recordings.json"]
     assert url.endswith("/Calls/CA123/Recordings/RE123")
+
+
+def test_exotel_telephony_answer_and_call_control():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(
+            {
+                "url": str(request.url),
+                "auth": request.headers.get("authorization"),
+                "form": dict(httpx.QueryParams(request.content.decode())),
+            }
+        )
+        return httpx.Response(
+            200, json={"status": "ok", "recording_url": "https://api.exotel.com/rec/RE1"}
+        )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            adapter = ExotelTelephonyAdapter(
+                api_key="EX123",
+                api_token="tok",
+                base_url="https://exotel.test",
+                client=client,
+            )
+            answer = await adapter.answer("CALL1", "wss://clinic.example/ws/call/CALL1")
+            await adapter.start_audio_stream("CALL1", "wss://clinic.example/ws/call/CALL1")
+            await adapter.transfer_to_human("CALL1", "+919876543210", "wants human")
+            recording = await adapter.start_recording("CALL1")
+            await adapter.end_call("CALL1")
+            return answer, recording
+
+    answer, recording = asyncio.run(run())
+    assert answer["provider"] == "exotel" and answer["content_type"] == "application/xml"
+    assert "<Connect><Stream url=" in answer["body"]
+    assert recording == "https://api.exotel.com/rec/RE1"
+    assert [c["url"] for c in calls] == [
+        "https://exotel.test/v1/Accounts/EX123/Calls/CALL1/Connect.json",
+        "https://exotel.test/v1/Accounts/EX123/Calls/CALL1/Transfer.json",
+        "https://exotel.test/v1/Accounts/EX123/Calls/CALL1/Record.json",
+        "https://exotel.test/v1/Accounts/EX123/Calls/CALL1/Hangup.json",
+    ]
+    assert all(c["auth"].startswith("Basic ") for c in calls)
+    assert calls[0]["form"]["Url"] == "wss://clinic.example/ws/call/CALL1"
+    assert calls[1]["form"]["Destination"] == "+919876543210"
+
+
+def test_exotel_telephony_missing_config_raises_provider_error():
+    with pytest.raises(ProviderError, match="EXOTEL_API_KEY"):
+        asyncio.run(ExotelTelephonyAdapter(api_token="tok").end_call("CALL1"))
+    with pytest.raises(ProviderError, match="EXOTEL_API_TOKEN"):
+        asyncio.run(ExotelTelephonyAdapter(api_key="EX1").end_call("CALL1"))
+    with pytest.raises(ProviderError, match="ws_url"):
+        asyncio.run(ExotelTelephonyAdapter(api_key="EX1", api_token="tok").answer("CALL1"))
 
 
 def test_twilio_telephony_missing_config_raises_provider_error():
