@@ -32,6 +32,7 @@ class LLMProvider(Protocol):
 
 class TTSProvider(Protocol):
     async def synthesize(self, text: str, lang: str) -> bytes: ...
+    async def synthesize_stream(self, text: str, lang: str) -> AsyncIterator[bytes]: ...
 
 
 class MessagingProvider(Protocol):

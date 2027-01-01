@@ -98,6 +98,111 @@ def wav_to_mulaw(wav: bytes, target_sample_rate: int = SAMPLE_RATE) -> bytes:
         return pcm16_to_mulaw(wav)
 
 
+class StreamingAudioEncoder:
+    """Incrementally convert chunked WAV/PCM16 bytes to 8 kHz μ-law frames.
+
+    Emits playback frames as soon as enough PCM arrives (when the source is
+    already 8 kHz PCM16), enabling low time-to-first-byte streaming playback.
+    Other sample rates are resampled on `finish()`.
+    """
+
+    def __init__(self, target_sample_rate: int = SAMPLE_RATE):
+        self.target_rate = target_sample_rate
+        self._header = bytearray()
+        self._parsed = False
+        self._pcm = bytearray()
+        self._raw = False
+        self._channels = 1
+        self._width = 2
+        self._rate = target_sample_rate
+
+    def _downmix(self, samples: array) -> array:
+        if self._channels <= 1:
+            return samples
+        return array(
+            "h",
+            (
+                max(-32768, min(32767, sum(samples[i : i + self._channels]) // self._channels))
+                for i in range(0, len(samples) - self._channels + 1, self._channels)
+            ),
+        )
+
+    def _drain(self) -> bytes:
+        frame_bytes = 2 * self._channels
+        size = len(self._pcm) - (len(self._pcm) % frame_bytes)
+        if size <= 0:
+            return b""
+        raw = bytes(self._pcm[:size])
+        del self._pcm[:size]
+        samples = array("h")
+        samples.frombytes(raw)
+        return pcm16_to_mulaw(self._downmix(samples).tobytes())
+
+    def feed(self, chunk: bytes) -> bytes:
+        if not chunk:
+            return b""
+        if not self._parsed:
+            self._header += chunk
+            head = bytes(self._header)
+            if head[:4] == b"RIFF":
+                if len(head) < 44:
+                    return b""
+                try:
+                    with wave.open(io.BytesIO(head), "rb") as reader:
+                        self._channels = reader.getnchannels()
+                        self._width = reader.getsampwidth()
+                        self._rate = reader.getframerate()
+                except (wave.Error, EOFError, struct.error):
+                    self._raw = True
+                marker = head.find(b"data")
+                if marker != -1:
+                    start = marker + 8
+                    if len(head) > start:
+                        self._pcm += head[start:]
+                else:
+                    self._raw = True
+            else:
+                self._raw = True
+                self._pcm += head
+            self._header.clear()
+            self._parsed = True
+        else:
+            self._pcm += chunk
+        if self._raw or (self._width == 2 and self._rate == self.target_rate):
+            return self._drain()
+        return b""
+
+    def finish(self) -> bytes:
+        if self._header and not self._parsed:
+            self._pcm += self._header
+            self._header.clear()
+        out = self._drain()
+        if self._rate == self.target_rate or self._raw or self._width != 2:
+            return out
+        samples = array("h")
+        samples.frombytes(bytes(self._pcm[: len(self._pcm) - len(self._pcm) % 2]))
+        self._pcm.clear()
+        samples = self._downmix(samples)
+        if not samples:
+            return out
+        ratio = self._rate / self.target_rate
+        count = max(1, int(len(samples) / ratio))
+        resampled = array(
+            "h", (samples[min(len(samples) - 1, int(i * ratio))] for i in range(count))
+        )
+        return out + pcm16_to_mulaw(resampled.tobytes())
+
+
+def stream_wav_to_mulaw(chunks: list[bytes], target_sample_rate: int = SAMPLE_RATE) -> bytes:
+    """Stitch streamed WAV/PCM chunks and convert to 8 kHz μ-law.
+
+    Used for chunked HTTP TTS responses: the WAV header typically arrives in the
+    first chunk while PCM audio is split across later chunks. Falls back to
+    treating the concatenated payload as raw PCM16 if it is not a valid WAV.
+    """
+    return wav_to_mulaw(b"".join(chunks), target_sample_rate)
+
+
 def chunk_audio(data: bytes, chunk_bytes: int = FRAME_BYTES_MULAW * 5) -> list[bytes]:
     """Split outbound μ-law audio into streaming frames (default 100 ms)."""
     if chunk_bytes <= 0:
@@ -208,6 +313,11 @@ class UtteranceSegmenter:
         self._voiced_ms = 0
         self._silence_ms = 0
         self._active = False
+
+    @property
+    def voiced(self) -> bool:
+        """True while the current frame contains speech (used for barge-in)."""
+        return self._active and self._silence_ms < self.config.silence_ms
 
     @staticmethod
     def _rms(pcm: bytes) -> float:

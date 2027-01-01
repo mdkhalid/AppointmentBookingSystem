@@ -6,7 +6,7 @@ when you are ready to go live; the rest of the app never changes.
 
 from ..config import Settings
 from ..config import settings as default_settings
-from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter
+from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter, WebSocketStreamingASRAdapter
 from .base import ASRProvider, LLMProvider, MessagingProvider, TelephonyProvider, TTSProvider
 from .llm import GenericLLMPlaceholder, OpenAILLMAdapter
 from .messaging import MessagingPlaceholder, TwilioMessagingAdapter
@@ -16,7 +16,7 @@ from .telephony import (
     TwilioPlaceholder,
     TwilioTelephonyAdapter,
 )
-from .tts import SarvamaiTTSAdapter, SarvamTTSPlaceholder
+from .tts import SarvamaiTTSAdapter, SarvamStreamingTTSAdapter, SarvamTTSPlaceholder
 
 # ---- PLACEHOLDER REGISTRIES: extend with your chosen vendors ----
 LLM_REGISTRY: dict[str, type] = {
@@ -38,11 +38,13 @@ TELEPHONY_REGISTRY: dict[str, type] = {
 ASR_REGISTRY: dict[str, type] = {
     "placeholder_deepgram": DeepgramASRPlaceholder,
     "sarvam_ai": SarvamAIASRAdapter,
+    "deepgram_streaming": WebSocketStreamingASRAdapter,
     # "google": ..., "exotel": ..., "azure": ..., "your_provider": ...
 }
 TTS_REGISTRY: dict[str, type] = {
     "placeholder_sarvam": SarvamTTSPlaceholder,
     "sarvam_ai": SarvamaiTTSAdapter,
+    "sarvam_streaming": SarvamStreamingTTSAdapter,
     # "elevenlabs": ..., "google": ..., "azure": ..., "your_provider": ...
 }
 MESSAGING_REGISTRY: dict[str, type] = {
@@ -115,6 +117,15 @@ def get_asr(cfg: Settings | None = None) -> ASRProvider:
         api_key = cfg.asr_api_key or cfg.sarvam_api_key
     else:
         api_key = cfg.asr_api_key or cfg.deepgram_api_key
+    if cfg.asr_provider == "deepgram_streaming":
+        return _build(
+            ASR_REGISTRY,
+            cfg.asr_provider,
+            "ASR",
+            api_key=api_key,
+            model=cfg.asr_model,
+            base_url=cfg.asr_ws_base_url or cfg.asr_base_url,
+        )
     return _build(
         ASR_REGISTRY,
         cfg.asr_provider,
@@ -127,15 +138,15 @@ def get_asr(cfg: Settings | None = None) -> ASRProvider:
 
 def get_tts(cfg: Settings | None = None) -> TTSProvider:
     cfg = cfg or default_settings
-    return _build(
-        TTS_REGISTRY,
-        cfg.tts_provider,
-        "TTS",
+    kwargs = dict(
         api_key=cfg.tts_api_key or cfg.sarvam_api_key,
         model=cfg.tts_model,
         base_url=cfg.tts_base_url,
         speaker=cfg.tts_speaker,
     )
+    if cfg.tts_provider == "sarvam_streaming":
+        kwargs["chunk_bytes"] = cfg.tts_stream_chunk_bytes
+    return _build(TTS_REGISTRY, cfg.tts_provider, "TTS", **kwargs)
 
 
 def get_messaging(cfg: Settings | None = None) -> MessagingProvider:

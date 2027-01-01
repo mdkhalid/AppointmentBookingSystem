@@ -6,9 +6,12 @@
 posts multipart audio; true WebSocket streaming + VAD is a later step).
 """
 
+import json
 from collections.abc import AsyncIterator
+from urllib.parse import urlencode
 
 import httpx
+import websockets
 
 from .base import ASRProvider, ProviderError
 from .http import client_scope, endpoint
@@ -135,3 +138,89 @@ class SarvamAIASRAdapter(ASRProvider):
             "times": ["4 PM", "4 baje", "16:00", "evening", "four PM"],
             "common_phrases": ["appointment", "meet the doctor", "checkup", "follow-up"],
         }
+
+
+# ---- True WebSocket streaming ASR (Deepgram-compatible) ----
+class WebSocketStreamingASRAdapter(ASRProvider):
+    """Stream audio chunks over one WebSocket per utterance (no multipart upload).
+
+    Defaults to Deepgram's streaming /v1/listen protocol (binary audio frames +
+    {"type": "Finalize"} + Results JSON messages). ase_url and model
+    are configurable for any compatible vendor; ws_factory allows injecting a
+    test transport without opening a network socket.
+    """
+
+    DEFAULT_BASE_URL = "wss://api.deepgram.com/v1/listen"
+    DEFAULT_MODEL = "nova-2"
+
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "",
+        base_url: str = "",
+        sample_rate: int = 8000,
+        encoding: str = "mulaw",
+        timeout_s: float = 30.0,
+        ws_factory=None,
+        **kwargs,
+    ):
+        self.api_key = api_key
+        self.model = model or self.DEFAULT_MODEL
+        self.base_url = base_url
+        self.sample_rate = sample_rate
+        self.encoding = encoding
+        self.timeout_s = timeout_s
+        self._ws_factory = ws_factory
+
+    def _url(self, lang: str) -> str:
+        base = (self.base_url or self.DEFAULT_BASE_URL).rstrip("/")
+        params = {
+            "model": self.model,
+            "language": (lang or "hi").split("-")[0],
+            "encoding": self.encoding,
+            "sample_rate": str(self.sample_rate),
+            "punctuate": "true",
+            "smart_format": "true",
+        }
+        return f"{base}{'&' if '?' in base else '?'}{urlencode(params)}"
+
+    def _connect(self, url: str, headers: dict[str, str]):
+        factory = self._ws_factory or websockets.connect
+        try:
+            return factory(url, additional_headers=headers, open_timeout=self.timeout_s)
+        except TypeError:
+            return factory(url, extra_headers=headers)
+
+    async def transcribe_stream(self, audio_chunks: AsyncIterator[bytes], lang: str) -> str:
+        if not self.api_key:
+            raise ProviderError("DEEPGRAM_API_KEY / ASR_API_KEY is not configured")
+        url = self._url(lang)
+        headers = {"Authorization": f"Token {self.api_key}"}
+        final = ""
+        interim = ""
+        try:
+            async with self._connect(url, headers) as ws:
+                async for chunk in audio_chunks:
+                    if chunk:
+                        await ws.send(chunk)
+                await ws.send(json.dumps({"type": "Finalize"}))
+                async for raw in ws:
+                    try:
+                        data = json.loads(raw)
+                    except (ValueError, TypeError):
+                        continue
+                    if data.get("type") not in {"Results", "SpeechFinal"}:
+                        continue
+                    alternatives = (data.get("channel") or {}).get("alternatives") or []
+                    if not alternatives:
+                        continue
+                    text = str(alternatives[0].get("transcript", "")).strip()
+                    if data.get("is_final") or data.get("speech_final"):
+                        final = f"{final} {text}".strip()
+                    else:
+                        interim = text
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError(f"Streaming ASR failed ({type(exc).__name__})") from None
+        return final or interim

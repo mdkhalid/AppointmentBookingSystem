@@ -7,6 +7,7 @@
 
 import base64
 import binascii
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -48,6 +49,10 @@ class SarvamTTSPlaceholder(TTSProvider):
         # PLACEHOLDER: In production, this would call Sarvam AI TTS API
         # with the appropriate voice model for Hindi/English/Hinglish.
         return b""
+
+    async def synthesize_stream(self, text: str, lang: str) -> AsyncIterator[bytes]:
+        if False:  # pragma: no cover - makes this an async generator
+            yield b""
 
 
 # ---- Vendor-specific Sarvam AI adapter (real HTTP) ----
@@ -137,6 +142,12 @@ class SarvamaiTTSAdapter(TTSProvider):
         except (ValueError, binascii.Error):
             raise ProviderError("Sarvam TTS returned invalid base64 audio") from None
 
+    async def synthesize_stream(self, text: str, lang: str) -> AsyncIterator[bytes]:
+        """Yield synthesis output as it arrives (one chunk for the buffered endpoint)."""
+        audio = await self.synthesize(text, lang)
+        if audio:
+            yield audio
+
     @staticmethod
     def _hindi_voices() -> dict:
         """Sarvam AI Hindi voice options."""
@@ -152,3 +163,44 @@ class SarvamaiTTSAdapter(TTSProvider):
             "female": "anushka",
             "male": "abhilash",
         }
+
+
+# ---- Chunked HTTP streaming TTS (low time-to-first-byte) ----
+class SarvamStreamingTTSAdapter(SarvamaiTTSAdapter):
+    """Sarvam Bulbul TTS that streams audio bytes as the HTTP response arrives.
+
+    Uses httpx response streaming (iter_bytes) instead of buffering the
+    whole WAV before playback, so Twilio Media Streams can play the first audio
+    frames while the rest is still being synthesized.
+    """
+
+    def __init__(self, chunk_bytes: int = 3200, **kwargs):
+        super().__init__(**kwargs)
+        self.chunk_bytes = max(320, int(chunk_bytes))
+
+    async def synthesize_stream(self, text: str, lang: str) -> AsyncIterator[bytes]:
+        if not text.strip():
+            return
+        if not self.api_key:
+            raise ProviderError("SARVAM_API_KEY / TTS_API_KEY is not configured")
+        payload = {
+            "inputs": [text],
+            "target_language_code": self._language_code(lang),
+            "speaker": self.speaker,
+            "model": self.model,
+            "speech_sample_rate": self.sample_rate,
+            "enable_preprocessing": True,
+        }
+        headers = {"api-subscription-key": self.api_key, "Content-Type": "application/json"}
+        try:
+            async with client_scope(self._client, self.timeout_s) as client:
+                async with client.stream(
+                    "POST", self.endpoint, headers=headers, json=payload
+                ) as response:
+                    if response.status_code >= 400:
+                        raise ProviderError(f"Sarvam TTS failed: HTTP {response.status_code}")
+                    async for chunk in response.aiter_bytes(self.chunk_bytes):
+                        if chunk:
+                            yield chunk
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"Sarvam TTS request failed ({type(exc).__name__})") from None

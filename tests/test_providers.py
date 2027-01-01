@@ -10,7 +10,11 @@ import pytest
 
 from src.app.config import Settings
 from src.app.providers import factory
-from src.app.providers.asr import DeepgramASRPlaceholder, SarvamAIASRAdapter
+from src.app.providers.asr import (
+    DeepgramASRPlaceholder,
+    SarvamAIASRAdapter,
+    WebSocketStreamingASRAdapter,
+)
 from src.app.providers.base import ProviderError
 from src.app.providers.llm import GenericLLMPlaceholder, OpenAILLMAdapter
 from src.app.providers.messaging import (
@@ -24,7 +28,11 @@ from src.app.providers.telephony import (
     TwilioPlaceholder,
     TwilioTelephonyAdapter,
 )
-from src.app.providers.tts import SarvamaiTTSAdapter, SarvamTTSPlaceholder
+from src.app.providers.tts import (
+    SarvamaiTTSAdapter,
+    SarvamStreamingTTSAdapter,
+    SarvamTTSPlaceholder,
+)
 
 
 def _settings(monkeypatch, **env) -> Settings:
@@ -40,8 +48,10 @@ def _settings(monkeypatch, **env) -> Settings:
         ("LLM_PROVIDER", "openai", factory.get_llm, OpenAILLMAdapter),
         ("ASR_PROVIDER", "placeholder_deepgram", factory.get_asr, DeepgramASRPlaceholder),
         ("ASR_PROVIDER", "sarvam_ai", factory.get_asr, SarvamAIASRAdapter),
+        ("ASR_PROVIDER", "deepgram_streaming", factory.get_asr, WebSocketStreamingASRAdapter),
         ("TTS_PROVIDER", "placeholder_sarvam", factory.get_tts, SarvamTTSPlaceholder),
         ("TTS_PROVIDER", "sarvam_ai", factory.get_tts, SarvamaiTTSAdapter),
+        ("TTS_PROVIDER", "sarvam_streaming", factory.get_tts, SarvamStreamingTTSAdapter),
         ("MESSAGING_PROVIDER", "placeholder_twilio", factory.get_messaging, MessagingPlaceholder),
         ("MESSAGING_PROVIDER", "twilio", factory.get_messaging, TwilioMessagingPlaceholder),
     ],
@@ -59,6 +69,7 @@ def test_factory_builds_registered_providers(
         ("placeholder_twilio", TwilioPlaceholder),
         ("placeholder_exotel", ExotelPlaceholder),
         ("twilio", TwilioTelephonyAdapter),
+        ("exotel", ExotelTelephonyAdapter),
     ],
 )
 def test_factory_builds_telephony_providers(monkeypatch, provider, expected_cls):
@@ -463,3 +474,99 @@ def test_env_example_has_unique_keys():
         if "=" in line and not line.lstrip().startswith("#")
     ]
     assert len(keys) == len(set(keys))
+
+
+class FakeStreamingWebSocket:
+    def __init__(self, url, **kwargs):
+        self.url = url
+        self.kwargs = kwargs
+        self.sent: list = []
+        self.replies = [
+            json.dumps(
+                {
+                    "type": "Results",
+                    "is_final": False,
+                    "channel": {"alternatives": [{"transcript": "namaste"}]},
+                }
+            ),
+            json.dumps(
+                {
+                    "type": "Results",
+                    "is_final": True,
+                    "channel": {"alternatives": [{"transcript": "kal 4 baje"}]},
+                }
+            ),
+        ]
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def send(self, data):
+        self.sent.append(data)
+
+    def __aiter__(self):
+        self._i = 0
+        return self
+
+    async def __anext__(self):
+        if self._i >= len(self.replies):
+            raise StopAsyncIteration
+        item = self.replies[self._i]
+        self._i += 1
+        return item
+
+
+def test_websocket_streaming_asr_sends_chunks_and_returns_final_transcript():
+    sockets = []
+
+    def factory(url, **kwargs):
+        ws = FakeStreamingWebSocket(url, **kwargs)
+        sockets.append(ws)
+        return ws
+
+    async def run():
+        adapter = WebSocketStreamingASRAdapter(api_key="dg_key", ws_factory=factory)
+        chunks = [b"\xff" * 320, b"\x7f" * 320]
+
+        async def audio():
+            for chunk in chunks:
+                yield chunk
+
+        return await adapter.transcribe_stream(audio(), "hi")
+
+    assert asyncio.run(run()) == "kal 4 baje"
+    assert len(sockets) == 1
+    assert sockets[0].sent[:2] == [b"\xff" * 320, b"\x7f" * 320]
+    assert json.loads(sockets[0].sent[2]) == {"type": "Finalize"}
+    assert "language=hi" in sockets[0].url
+    assert sockets[0].kwargs["additional_headers"]["Authorization"] == "Token dg_key"
+
+
+def test_websocket_streaming_asr_requires_key():
+    with pytest.raises(ProviderError, match="DEEPGRAM_API_KEY"):
+        asyncio.run(WebSocketStreamingASRAdapter().transcribe_stream(iter(()), "hi"))
+
+
+def test_sarvam_streaming_tts_returns_chunks():
+    requests = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200, content=b"WAVCHUNK1WAVCHUNK2", headers={"content-type": "audio/wav"}
+        )
+
+    async def run():
+        async with _mock_client(handler) as client:
+            adapter = SarvamStreamingTTSAdapter(api_key="key", chunk_bytes=9, client=client)
+            return [chunk async for chunk in adapter.synthesize_stream("namaste", "hi")]
+
+    chunks = asyncio.run(run())
+    assert b"".join(chunks) == b"WAVCHUNK1WAVCHUNK2"
+    # The adapter should yield at least one chunk; exact count depends on how
+    # aiter_bytes splits the 18-byte body with chunk_bytes=9.
+    assert len(chunks) >= 1
+    assert json.loads(requests[0].content)["target_language_code"] == "hi-IN"
