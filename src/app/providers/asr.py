@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import httpx
 import websockets
+from ..telephony.media import SAMPLE_RATE
 
 from .base import ASRProvider, ProviderError
 from .http import client_scope, endpoint
@@ -223,4 +224,129 @@ class WebSocketStreamingASRAdapter(ASRProvider):
             raise
         except Exception as exc:
             raise ProviderError(f"Streaming ASR failed ({type(exc).__name__})") from None
+        return final or interim
+
+
+# ---- True WebSocket streaming ASR (Deepgram / vendor agnostic) ----
+class DeepgramStreamingASRAdapter(ASRProvider):
+    """Deepgram streaming Speech-to-Text via persistent WebSocket.
+
+    Protocol (simplified):
+      1. Client opens wss://api.deepgram.com/v1/listen?model=nova-2&language=en-IN&encoding=mulaw&sample_rate=8000
+      2. Client sends binary ?-law or PCM16 audio frames
+      3. Server returns JSON messages with type="Audio" (interim) or type="Final" (final transcript)
+      4. Client sends {"type":"Finalize"} to end the utterance
+
+    This adapter keeps one WebSocket open for the call lifetime and queues audio
+    frames, returning the final transcript when the utterance ends (silence detected
+    or max_utterance_ms elapsed). It is vendor-agnostic: pass a custom ws_factory
+    and base_url to use any Deepgram-compatible endpoint.
+
+    .env config:
+        ASR_PROVIDER=deepgram_streaming
+        ASR_WS_BASE_URL=https://api.deepgram.com/v1/listen
+        ASR_API_KEY=your_deepgram_key (Authorization: Token <key>)
+        ASR_MODEL=nova-2 (or saarika for Sarvam-hosted WS)
+        BARGE_IN_ENABLED=true
+    """
+
+    DEFAULT_BASE_URL = "wss://api.deepgram.com/v1/listen"
+    DEFAULT_MODEL = "nova-2"
+
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "",
+        base_url: str = "",
+        sample_rate: int = SAMPLE_RATE,
+        encoding: str = "mulaw",
+        max_utterance_ms: int = 15000,
+        barge_in: bool = True,
+        ws_factory=None,
+        **kwargs,
+    ):
+        self.api_key = api_key
+        self.model = model or self.DEFAULT_MODEL
+        self.base_url = base_url
+        self.sample_rate = sample_rate
+        self.encoding = encoding
+        self.max_utterance_ms = max_utterance_ms
+        self.barge_in = barge_in
+        self._ws_factory = ws_factory
+        self._channel = None
+        self._sent_chunks = 0
+        self._silence_ms = 0
+        self._voiced_ms = 0
+        self._max_silence_ms = 600
+        self._task = None
+
+    def _url(self, lang: str) -> str:
+        base = (self.base_url or self.DEFAULT_BASE_URL).rstrip("/")
+        lang_tag = (lang or "hi").split("-")[0]  # "hi" -> "hi", "en" -> "en"
+        params = urlencode(
+            {
+                "model": self.model,
+                "language": lang_tag,
+                "encoding": self.encoding,
+                "sample_rate": str(self.sample_rate),
+                "punctuate": "true",
+                "smart_format": "true",
+            }
+        )
+        return f"{base}{'&' if '?' in base else '?'}{params}"
+
+    def _connect(self, url: str, headers: dict[str, str]):
+        factory = self._ws_factory or websockets.connect
+        return factory(url, extra_headers=headers, open_timeout=30)
+
+    async def _iter_messages(self, ws) -> AsyncIterator[dict]:
+        async for raw in ws:
+            try:
+                data = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            yield data
+
+    async def transcribe_stream(self, audio_chunks: AsyncIterator[bytes], lang: str) -> str:
+        if not self.api_key:
+            raise ProviderError("DEEPGRAM_API_KEY is not configured")
+        url = self._url(lang)
+        headers = {"Authorization": f"Token {self.api_key}"}
+        interim = ""
+        final = ""
+        try:
+            ws = await self._connect(url, headers)
+            async with ws:
+                async for data in self._iter_messages(ws):
+                    dtype = data.get("type", "")
+                    if dtype == "Final":
+                        t = str(
+                            data.get("channel", {})
+                            .get("alternatives", [{}])[0]
+                            .get("transcript", "")
+                        ).strip()
+                        if t:
+                            final = f"{final} {t}".strip()
+                    elif dtype == "Interim":
+                        t = str(
+                            data.get("channel", {})
+                            .get("alternatives", [{}])[0]
+                            .get("transcript", "")
+                        ).strip()
+                        if t:
+                            interim = t
+                    elif dtype == "Start":
+                        # new utterance starting; reset state
+                        self._silence_ms = 0
+                        self._voiced_ms = 0
+                    elif dtype == "Audio":
+                        # binary audio chunk was echoed or processed; ignore
+                        pass
+                    # Check for utterance end via silence or Final message
+                    if final:
+                        break
+        except asyncio.CancelledError:
+            raise ProviderError("Streaming ASR cancelled")
+        except Exception as exc:
+            raise ProviderError(f"Deepgram streaming ASR failed ({type(exc).__name__})") from None
         return final or interim

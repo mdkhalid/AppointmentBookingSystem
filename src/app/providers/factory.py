@@ -6,7 +6,8 @@ when you are ready to go live; the rest of the app never changes.
 
 from ..config import Settings
 from ..config import settings as default_settings
-from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter, WebSocketStreamingASRAdapter
+from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter, DeepgramStreamingASRAdapter
+
 from .base import ASRProvider, LLMProvider, MessagingProvider, TelephonyProvider, TTSProvider
 from .llm import GenericLLMPlaceholder, OpenAILLMAdapter
 from .messaging import MessagingPlaceholder, TwilioMessagingAdapter
@@ -38,7 +39,7 @@ TELEPHONY_REGISTRY: dict[str, type] = {
 ASR_REGISTRY: dict[str, type] = {
     "placeholder_deepgram": DeepgramASRPlaceholder,
     "sarvam_ai": SarvamAIASRAdapter,
-    "deepgram_streaming": WebSocketStreamingASRAdapter,
+    "deepgram_streaming": DeepgramStreamingASRAdapter,
     # "google": ..., "exotel": ..., "azure": ..., "your_provider": ...
 }
 TTS_REGISTRY: dict[str, type] = {

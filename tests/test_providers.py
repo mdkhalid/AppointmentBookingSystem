@@ -13,6 +13,7 @@ from src.app.providers import factory
 from src.app.providers.asr import (
     DeepgramASRPlaceholder,
     SarvamAIASRAdapter,
+    DeepgramStreamingASRAdapter,
     WebSocketStreamingASRAdapter,
 )
 from src.app.providers.base import ProviderError
@@ -48,7 +49,7 @@ def _settings(monkeypatch, **env) -> Settings:
         ("LLM_PROVIDER", "openai", factory.get_llm, OpenAILLMAdapter),
         ("ASR_PROVIDER", "placeholder_deepgram", factory.get_asr, DeepgramASRPlaceholder),
         ("ASR_PROVIDER", "sarvam_ai", factory.get_asr, SarvamAIASRAdapter),
-        ("ASR_PROVIDER", "deepgram_streaming", factory.get_asr, WebSocketStreamingASRAdapter),
+        ("ASR_PROVIDER", "deepgram_streaming", factory.get_asr, DeepgramStreamingASRAdapter),
         ("TTS_PROVIDER", "placeholder_sarvam", factory.get_tts, SarvamTTSPlaceholder),
         ("TTS_PROVIDER", "sarvam_ai", factory.get_tts, SarvamaiTTSAdapter),
         ("TTS_PROVIDER", "sarvam_streaming", factory.get_tts, SarvamStreamingTTSAdapter),
