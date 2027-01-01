@@ -4,11 +4,12 @@ import { api, getApiToken, setApiToken, type Appointment, type CallRecord, type 
 import { t, type Lang } from './i18n';
 
 type Panel = 'overview' | 'live' | 'appointments' | 'patients' | 'calls' | 'handoffs' | 'analytics' | 'settings';
-const TENANT = 't_demo';
+const DEFAULT_TENANT = 't_demo';
 
 export default function App() {
   const [lang, setLang] = useState<Lang>('en');
   const [panel, setPanel] = useState<Panel>('overview');
+  const [tenantId, setTenantId] = useState(DEFAULT_TENANT);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [calls, setCalls] = useState<CallRecord[]>([]);
@@ -23,34 +24,40 @@ export default function App() {
 
   const tr = (key: Parameters<typeof t>[1]) => t(lang, key);
 
-  async function refresh() {
+  async function refresh(targetTenant = tenantId) {
     setLoading(true); setError('');
     try {
-      const [ov, ap, cl, ho, tn] = await Promise.all([
-        api.overview(TENANT), api.appointments(TENANT), api.calls(TENANT),
-        api.handoffs(TENANT), api.tenants(),
+      const tn = await api.tenants();
+      setTenants(tn);
+      const ids = tn.map(t => t.id);
+      const effective = ids.includes(targetTenant) ? targetTenant : (ids[0] || DEFAULT_TENANT);
+      if (effective !== targetTenant) setTenantId(effective);
+      const [ov, ap, cl, ho] = await Promise.all([
+        api.overview(effective), api.appointments(effective), api.calls(effective),
+        api.handoffs(effective),
       ]);
-      setOverview(ov); setAppointments(ap.items); setCalls(cl.items);
-      setHandoffs(ho.items); setTenants(tn);
-      const current = tn.find(x => x.id === TENANT);
+      setOverview(ov); setAppointments(ap.items); setCalls(cl.items); setHandoffs(ho.items);
+      const current = tn.find(x => x.id === effective);
       if (current) setConfig({ agent_name: current.agent_name, slot_minutes: current.slot_minutes,
                                fallback_number: current.fallback_number || '' });
+      else setConfig({ agent_name: 'Sahayika', slot_minutes: 15, fallback_number: '' });
+      setHistory(null);
     } catch (e) { setError(String(e)); }
     finally { setLoading(false); }
   }
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => { void refresh(tenantId); }, [tenantId]);
   useEffect(() => { if (panel === 'patients' && history) void searchPatient(); }, [lang]);
 
   async function searchPatient() {
     setError('');
-    try { setHistory(await api.history(TENANT, phone)); }
+    try { setHistory(await api.history(tenantId, phone)); }
     catch (e) { setError(String(e)); }
   }
 
   async function saveConfig() {
     setError('');
-    try { await api.updateConfig(TENANT, config); await refresh(); }
+    try { await api.updateConfig(tenantId, config); await refresh(tenantId); }
     catch (e) { setError(String(e)); }
   }
 
@@ -118,12 +125,20 @@ export default function App() {
       <main className="main">
         <div className="topbar">
           <div><h1>{tr(nav.find(([id]) => id === panel)![1])}</h1>
-            <p>{tenants[0]?.name || 'Clinic'} · {TENANT} · {loading ? tr('loading') : ''}</p></div>
+            <p>{(tenants.find(t => t.id === tenantId) || tenants[0])?.name || 'Clinic'} ? {tenantId} ? {loading ? tr('loading') : ''}</p></div>
           <div className="controls">
+            <label className="muted" style={{display:'flex',alignItems:'center',gap:8}}>
+              <span>{tr('clinicName')}</span>
+              <select value={tenantId} onChange={e => setTenantId(e.target.value)} style={{padding:'8px 10px',borderRadius:8,border:'1px solid #d6deea', background:'#fff'}}>
+                {(tenants.length ? tenants : [{id:tenantId,name:tenantId} as Tenant]).map(t => (
+                  <option key={t.id} value={t.id}>{t.name} ({t.id})</option>
+                ))}
+              </select>
+            </label>
             <button className="btn secondary" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}>
-              {lang === 'en' ? 'हिंदी' : 'English'}
+              {lang === 'en' ? '?????' : 'English'}
             </button>
-            <button className="btn" onClick={() => void refresh()}>{tr('refresh')}</button>
+            <button className="btn" onClick={() => void refresh(tenantId)}>{tr('refresh')}</button>
           </div>
         </div>
         {error && <div className="error">{tr('error')}: {error}</div>}
@@ -197,7 +212,7 @@ export default function App() {
         {panel === 'settings' && <div className="panel">
           <h2>{tr('settings')}</h2>
           <div className="form-grid">
-            <label>{tr('clinicName')}<input disabled value={tenants[0]?.name || ''} /></label>
+            <label>{tr('clinicName')}<input disabled value={(tenants.find(t=>t.id===tenantId) || tenants[0])?.name || tenantId} /></label>
             <label>{tr('agentName')}<input value={config.agent_name}
               onChange={e => setConfig({ ...config, agent_name: e.target.value })} /></label>
             <label>{tr('slotMinutes')}<input type="number" value={config.slot_minutes}
