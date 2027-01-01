@@ -78,6 +78,8 @@ export default function App() {
     ...(can('admin') ? ([['settings', 'settings']] as Array<[Panel, Parameters<typeof t>[1]]>) : []),
   ];
 
+  useEffect(() => { if (!nav.find(([id]) => id === panel)) setPanel('overview'); }, [role, panel]);
+
   const callTable = (rows: CallRecord[], showSummary = false) => (
     <table>
       <thead><tr><th>ID</th><th>{tr('time')}</th><th>{tr('language')}</th>
@@ -131,11 +133,11 @@ export default function App() {
       <main className="main">
         <div className="topbar">
           <div><h1>{tr(nav.find(([id]) => id === panel)![1])}</h1>
-            <p>{(tenants.find(t => t.id === tenantId) || tenants[0])?.name || 'Clinic'} ? {tenantId} ? {loading ? tr('loading') : ''} ? role: {role}{info.tenant_id ?  () : ''}</p></div>
+            <p>{(tenants.find(t => t.id === tenantId) || tenants[0])?.name || 'Clinic'} | {tenantId} | {loading ? tr('loading') : ''} | role: {role}{info.tenant_id ? ' (' + info.tenant_id + ')' : ''}</p></div>
           <div className="controls">
             <label className="muted" style={{display:'flex',alignItems:'center',gap:8}}>
               <span>{tr('clinicName')}</span>
-              <select value={tenantId} onChange={e => setTenantId(e.target.value)} style={{padding:'8px 10px',borderRadius:8,border:'1px solid #d6deea', background:'#fff'}}>
+              <select value={tenantId} onChange={e => setTenantId(e.target.value)} disabled={!info.crossTenant && !!info.tenant_id} style={{padding:'8px 10px',borderRadius:8,border:'1px solid #d6deea', background:'#fff'}}>
                 {(tenants.length ? tenants : [{id:tenantId,name:tenantId} as Tenant]).map(t => (
                   <option key={t.id} value={t.id}>{t.name} ({t.id})</option>
                 ))}

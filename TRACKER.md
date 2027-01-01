@@ -1,17 +1,17 @@
-# Development Tracker — ClinicAI
+﻿# Development Tracker â€” ClinicAI
 
 > Updated with every commit. Placeholders remain intact; external providers are wired only after development.
 
-**Current phase**: Phase 1 — MVP / Happy-path Booking (core domain first)
+**Current phase**: Phase 1 â€” MVP / Happy-path Booking (core domain first)
 **Branch**: `main`
-**Last updated**: `f2acc9f`
+**Last updated**: `4979f0d`
 
 ## Status legend
-`[ ]` Not started · `[~]` In progress · `[x]` Done · `[!]` Blocked
+`[ ]` Not started Â· `[~]` In progress Â· `[x]` Done Â· `[!]` Blocked
 
 ---
 
-## Phase 0 — Discovery & Design
+## Phase 0 â€” Discovery & Design
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P0-1 | Idea & vision doc | [x] | d69b25a | `docs/01-idea-vision.md` |
@@ -19,12 +19,12 @@
 | P0-3 | Phase-wise roadmap | [x] | d69b25a | `docs/03-phase-wise-roadmap.md` |
 | P0-4 | HLD | [x] | d69b25a | `docs/04-hld.md` |
 | P0-5 | LLD | [x] | d69b25a | `docs/05-lld.md` |
-| P0-6 | Token optimization, bilingual, scale/cost, ADRs | [x] | d69b25a | `docs/06`–`09` |
+| P0-6 | Token optimization, bilingual, scale/cost, ADRs | [x] | d69b25a | `docs/06`â€“`09` |
 | P0-7 | Admin dashboard & user history design | [x] | d69b25a | `docs/10-admin-dashboard-and-history.md` |
 | P0-8 | Vendor-agnostic provider setup guide | [x] | 1a197b2 | `docs/11-provider-setup.md` |
 | P0-9 | Secret/token ignore rules & dev-agent folder exclusions | [x] | 1a197b2 | `.gitignore`, `.env.example`, `README.md` |
 
-## Phase 1 — Core domain (no external providers)
+## Phase 1 â€” Core domain (no external providers)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P1-1 | Placeholder scaffold (config, interfaces, factory, adapters) | [x] | 1a197b2 | `src/app/` |
@@ -37,17 +37,17 @@
 | P1-8 | FastAPI routers: appointments, availability, history, admin | [x] | 48f98d5 | `api/routes.py`, schemas, deps |
 | P1-9 | Unit + API test suite | [x] | f2acc9f | 92 tests passing (domain, API, orchestrator, persistence, security, providers, telephony, reminders, scheduler, auth) |
 
-## Phase 1 — Provider integration (pending your platforms)
+## Phase 1 â€” Provider integration (pending your platforms)
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
-| P1-10 | Telephony webhook + WebSocket audio | [~] | e399ea3 | Real `twilio` telephony adapter (TwiML `<Connect><Stream>` answer + Calls REST end/transfer/stream); webhook returns TwiML when enabled, signed short-lived WS token when `JWT_SECRET` set; `/ws/call/{id}` now runs ASR → orchestrator → TTS and syncs call records. Still pending: Twilio Media Streams JSON/mulaw framing, VAD, recordings |
+| P1-10 | Telephony webhook + WebSocket audio | [~] | e399ea3 | Real `twilio` telephony adapter (TwiML `<Connect><Stream>` answer + Calls REST end/transfer/stream); webhook returns TwiML when enabled, signed short-lived WS token when `JWT_SECRET` set; `/ws/call/{id}` now runs ASR â†’ orchestrator â†’ TTS and syncs call records. Still pending: Twilio Media Streams JSON/mulaw framing, VAD, recordings |
 | P1-11 | ASR streaming + VAD | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP multipart calls (10 MB cap, `hi-IN`/`en-IN`); true WebSocket streaming + VAD still pending |
 | P1-12 | LLM adapter + JSON schema validation | [x] | e9546d1 | `openai` adapter calls OpenAI-compatible `/chat/completions` with JSON mode, fenced-JSON parsing, allow-list sanitization, usage-token reporting, provider errors routed to handoff |
 | P1-13 | TTS streaming | [~] | e9546d1 | `sarvam_ai` adapter makes real HTTP calls (bulbul models, base64 WAV decoded, speaker/rate configurable); chunked streaming still pending |
 | P1-14 | SMS/WhatsApp confirmations | [x] | e9546d1 | `twilio` adapter sends real SMS/WhatsApp via Messages REST (`From`, `MessagingServiceSid`, Basic auth) |
 | P1-15 | Postgres + Redis persistence | [x] | Commit F | `db/schema.sql`, `postgres_repository.py`, `redis_session.py`, env-selectable |
 
-## Phase 2 — Multi-tenant, history & admin UI
+## Phase 2 â€” Multi-tenant, history & admin UI
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P2-1 | Tenant isolation + auth | [x] | 99bd6e8 | `api/auth.py`, HS256 staff JWTs (`python -m src.app.issue_jwt`), `ADMIN_API_TOKEN` platform admin, RBAC (agent/manager/admin), tenant resolution on every route, WS token, per-tenant idempotency, Postgres RLS policies |
@@ -55,11 +55,11 @@
 | P2-3 | Patient call history + appointment history + events | [x] | 48f98d5 | `/v1/history`, patient endpoints, dashboard Patient Lookup panel |
 | P2-4 | Admin dashboard web UI (React/TS) | [x] | c76cb29 | `dashboard/`, bilingual hi/en, 8 panels, Vite build verified |
 
-## Phase 3 — Proactive & Insights
+## Phase 3 â€” Proactive & Insights
 | ID | Task | Status | Commit | Notes |
 |----|------|--------|--------|-------|
 | P3-1 | Outbound reminders & confirmation IVR | [x] | 1fd8472 | Reminder service + endpoints wired; per-appointment dedupe; in-process scheduler (`REMINDER_SCHEDULER_ENABLED=true`, `REMINDER_INTERVAL_MINUTES`) sweeping active tenants; external cron can call `/v1/tenants/{id}/reminders/run`; real Twilio messaging available |
-| P3-2 | Analytics dashboard & patient portal | [~] | — | Repository analytics + `/v1/analytics/overview` and dashboard analytics panel ready; patient portal not built |
+| P3-2 | Analytics dashboard & patient portal | [~] | â€” | Repository analytics + `/v1/analytics/overview` and dashboard analytics panel ready; patient portal not built |
 
 ## Provider placeholder status
 | Capability | Selector | Adapter | Status |
@@ -73,7 +73,7 @@
 ## Commit log
 | Commit | Message |
 |--------|---------|
-| d69b25a | Initial Commit — docs 01–10, `.gitignore`, `.env.example`, `README.md` |
+| d69b25a | Initial Commit â€” docs 01â€“10, `.gitignore`, `.env.example`, `README.md` |
 | 1a197b2 | docs: vendor-agnostic placeholders, secret safety, admin/history design and scaffold |
 | 12d7e59 | feat(core): domain models, availability, booking service, session store and 14 tests |
 | 48f98d5 | feat(api): REST endpoints for availability, bookings, history, admin overview and API tests |
@@ -90,7 +90,7 @@
 | f2acc9f | feat(voice): reschedule/cancel intents in orchestrator and date-safe time parsing |
 
 ## Next actions
-1. Research costs using `docs/12-cost-analysis.md` — compare Sarvam AI / Deepgram / OpenAI / Google options
+1. Research costs using `docs/12-cost-analysis.md` â€” compare Sarvam AI / Deepgram / OpenAI / Google options
 2. Sign up for free tiers on chosen platforms (recommended: Sarvam AI ASR, OpenAI GPT-4o-mini LLM, Sarvam AI TTS, Twilio SMS/WhatsApp)
 3. Fill `.env` with your keys (gitignored, never commit real values) and switch `*_PROVIDER` selectors to the real adapters (`openai`, `sarvam_ai`, `twilio`)
 4. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
@@ -115,13 +115,14 @@
 - Provider adapters now make real HTTP calls via shared `httpx` helper (`providers/http.py`): OpenAI-compatible LLM with JSON mode/validation + usage tokens, Sarvam ASR/TTS, Twilio SMS/WhatsApp; errors raise `ProviderError` with status-only messages, and LLM failures hand off to a human
 - 79 tests passing (provider adapter tests now use `httpx.MockTransport` instead of offline placeholder expectations)
 - Telephony: `TELEPHONY_PROVIDER=twilio` now returns real TwiML `<Connect><Stream>` from `/webhook/incoming` and uses the Twilio Calls REST API for stream/end/transfer; webhook appends a short-lived tenant-scoped WS token when `JWT_SECRET` is set
-- `/ws/call/{call_id}` now routes audio through ASR → per-tenant orchestrator → TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
+- `/ws/call/{call_id}` now routes audio through ASR â†’ per-tenant orchestrator â†’ TTS, persists the call outcome/turns, triggers human handoff when a tenant fallback number exists, and enforces tenant ownership of the call
 - Postgres `add_call` is now an upsert (`ON CONFLICT (id) DO UPDATE`) so call/handoff updates persist; 85 tests passing
 - Reminders: each appointment is reminded once per window (tenant-scoped idempotency key); new `src/app/scheduler.py` sweeps all active tenants and starts automatically with `REMINDER_SCHEDULER_ENABLED=true` via FastAPI lifespan; 89 tests passing
 - Voice reschedule/cancel: orchestrator detects reschedule/cancel requests deterministically (Hindi/English + LLM fallback intent), locates the caller's next confirmed appointment, reads back the time/doctor, and cancels or rebooks on "yes"/"haan" with 0 extra LLM tokens; already-cancelled reschedule targets fall back to lookup; `parse_time` ignores numeric date tokens; 92 tests passing
 
 ## Recommended stack (cost + quality)
 - ASR: Sarvam AI (best Hindi + Hinglish, lowest India cost)
-- LLM: OpenAI GPT-4o-mini (best structured JSON, ₹0.001/call)
+- LLM: OpenAI GPT-4o-mini (best structured JSON, â‚¹0.001/call)
 - TTS: Sarvam AI (natural Hindi voice)
 - SMS/WhatsApp: Twilio (universal, easiest setup)
+
