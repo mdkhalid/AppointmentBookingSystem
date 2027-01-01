@@ -23,6 +23,8 @@ from src.app.core.state_machine import (
 def _next_slot(repo, tenant, doctor_id="d_sharma"):
     tz = clinic_tz(tenant.timezone)
     base = datetime.now(tz) + timedelta(days=1)
+    while base.weekday() >= 5:
+        base += timedelta(days=1)
     base = base.replace(hour=10, minute=0, second=0, microsecond=0)
     return base.astimezone(UTC)
 
@@ -87,10 +89,13 @@ def test_safety_and_deterministic_routing():
 def test_availability_ranks_and_formats_bilingual():
     repo = InMemoryRepository()
     tenant = seed_demo_clinic(repo)
+    day = date.today() + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
     slots = get_slots(
         repo,
         tenant,
-        date.today() + timedelta(days=1),
+        day,
         doctor_id="d_sharma",
         preferred_time="16:00",
         lang="hi",

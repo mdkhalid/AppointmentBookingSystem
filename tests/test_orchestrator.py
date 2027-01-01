@@ -58,8 +58,12 @@ def test_greeting_faq_and_safety_use_zero_llm_tokens():
 def test_full_hindi_booking_flow():
     llm = FakeLLM("book")
     orch, repo, tenant, sessions = _setup(llm)
-
-    r1 = run(orch.handle("ca_t1", "डॉक्टर शर्मा से कल शाम 4 बजे अपॉइंटमेंट चाहिए", "+919876543210"))
+    # Use next weekday explicitly so the test is deterministic on a Saturday "today".
+    # Make sure "tomorrow" from the tenant's local today is a weekday too.
+    # For reliability, pass an explicit weekday date in the message.
+    day = _next_weekday(1)
+    msg = f"Dr Sharma se {day.isoformat()} ko shaam 4 baje appointment chahiye"
+    r1 = run(orch.handle("ca_t1", msg, "+919876543210"))
     assert r1.llm_called is True
     assert "नाम" in r1.reply
 

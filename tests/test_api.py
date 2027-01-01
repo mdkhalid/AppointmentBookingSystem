@@ -14,6 +14,8 @@ PHONE = "+919876543210"
 def _future_slot():
     tz = clinic_tz("Asia/Kolkata")
     day = date.today() + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
     starts_at = datetime.combine(day, time(10, 0), tzinfo=tz)
     return day.isoformat(), starts_at.isoformat()
 
