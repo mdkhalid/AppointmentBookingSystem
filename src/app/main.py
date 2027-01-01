@@ -5,6 +5,7 @@ Expose /ws/call/{call_id} over HTTPS (ngrok / tunnel) for Twilio/Exotel media.
 """
 
 import asyncio
+import inspect
 import logging
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
@@ -26,11 +27,11 @@ from .providers.factory import get_asr, get_telephony, get_tts
 from .scheduler import reminder_scheduler_loop
 from .telephony.media import (
     SAMPLE_RATE,
+    StreamingAudioEncoder,
     TwilioMediaStream,
     UtteranceSegmenter,
     VADConfig,
     chunk_audio,
-    wav_to_mulaw,
 )
 
 logger = logging.getLogger(__name__)
@@ -197,9 +198,45 @@ async def call_stream(websocket: WebSocket, call_id: str):
     )
     stream_sid = ""
     active_call_sid = call_id
+    playback_task: asyncio.Task | None = None
+
+    async def _tts_chunks(reply: str, language: str):
+        stream_fn = getattr(tts, "synthesize_stream", None)
+        # A plain coroutine function is a legacy/protocol stub, not an async generator.
+        if stream_fn is not None and not inspect.iscoroutinefunction(stream_fn):
+            try:
+                async for chunk in stream_fn(reply, language):
+                    yield chunk
+            except ProviderError:
+                logger.warning("Streaming TTS failed for call %s", active_call_sid)
+        else:
+            try:
+                audio = await tts.synthesize(reply, language)
+                if audio:
+                    yield audio
+            except ProviderError:
+                logger.warning("TTS failed for call %s", active_call_sid)
+
+    async def _play_reply(reply: str, language: str) -> int:
+        encoder = StreamingAudioEncoder(SAMPLE_RATE)
+        chunk_size = max(160, settings.tts_stream_chunk_ms * SAMPLE_RATE // 1000)
+        total = 0
+        async for chunk in _tts_chunks(reply, language):
+            total += len(chunk)
+            if not stream_sid:
+                continue
+            mulaw = encoder.feed(chunk)
+            for frame in chunk_audio(mulaw, chunk_size):
+                await websocket.send_text(TwilioMediaStream.media_message(frame, stream_sid))
+        if stream_sid:
+            tail = encoder.finish()
+            for frame in chunk_audio(tail, chunk_size):
+                await websocket.send_text(TwilioMediaStream.media_message(frame, stream_sid))
+            await websocket.send_text(TwilioMediaStream.mark_message(stream_sid, "tts_done"))
+        return total
 
     async def process_turn(transcript: str, pcm: bytes | None = None):
-        nonlocal lang
+        nonlocal lang, playback_task
         if pcm is not None:
             try:
                 transcript = await asr.transcribe_stream(_audio_chunks(pcm), lang)
@@ -236,19 +273,16 @@ async def call_stream(websocket: WebSocket, call_id: str):
             if stream_sid:
                 await websocket.send_text(TwilioMediaStream.clear_message(stream_sid))
 
-        # Synthesize the reply; a TTS failure must not drop the text reply.
-        audio_bytes = b""
+        # Stream synthesized audio; a TTS failure must not drop the text reply.
+        audio_bytes = 0
         if result.reply:
+            playback_task = asyncio.create_task(_play_reply(result.reply, lang))
             try:
-                audio_bytes = await tts.synthesize(result.reply, lang)
-            except ProviderError:
-                logger.warning("TTS failed for call %s", active_call_sid)
-        if stream_sid and audio_bytes:
-            mulaw = wav_to_mulaw(audio_bytes, SAMPLE_RATE)
-            chunk_size = max(160, settings.tts_stream_chunk_ms * SAMPLE_RATE // 1000)
-            for chunk in chunk_audio(mulaw, chunk_size):
-                await websocket.send_text(TwilioMediaStream.media_message(chunk, stream_sid))
-            await websocket.send_text(TwilioMediaStream.mark_message(stream_sid, "tts_done"))
+                audio_bytes = await playback_task
+            except asyncio.CancelledError:
+                pass
+            finally:
+                playback_task = None
 
         await websocket.send_json(
             {
@@ -259,7 +293,7 @@ async def call_stream(websocket: WebSocket, call_id: str):
                 "tokens_used": result.tokens_used,
                 "handoff": result.handoff,
                 "booking": result.booking,
-                "tts_chunks": len(audio_bytes),
+                "tts_chunks": audio_bytes,
             }
         )
 
@@ -295,7 +329,20 @@ async def call_stream(websocket: WebSocket, call_id: str):
                     except ProviderError:
                         logger.warning("Recording start failed for call %s", active_call_sid)
             elif kind == "media" and event.get("track", "inbound") == "inbound":
-                for utterance in segmenter.feed(event.get("pcm", b"")):
+                utterances = segmenter.feed(event.get("pcm", b""))
+                if (
+                    settings.barge_in_enabled
+                    and playback_task is not None
+                    and not playback_task.done()
+                    and segmenter.voiced
+                ):
+                    playback_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await playback_task
+                    playback_task = None
+                    if stream_sid:
+                        await websocket.send_text(TwilioMediaStream.clear_message(stream_sid))
+                for utterance in utterances:
                     await process_turn("", utterance)
             elif kind == "dtmf" and event.get("digit"):
                 await process_turn(event["digit"])

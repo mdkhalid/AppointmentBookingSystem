@@ -150,6 +150,11 @@ class Settings:
         default_factory=lambda: _bool_env("CALL_RECORDING_ENABLED", False)
     )
     exotel_base_url: str = field(default_factory=lambda: _env("EXOTEL_BASE_URL"))
+    asr_ws_base_url: str = field(default_factory=lambda: _env("ASR_WS_BASE_URL"))
+    tts_stream_chunk_bytes: int = field(
+        default_factory=lambda: _int_env("TTS_STREAM_CHUNK_BYTES", 3200)
+    )
+    barge_in_enabled: bool = field(default_factory=lambda: _bool_env("BARGE_IN_ENABLED", True))
 
     @property
     def portal_signing_secret(self) -> str:
