@@ -376,6 +376,23 @@ def test_twilio_telephony_call_control_uses_rest_api():
     assert "<Dial>" in calls[2]["form"]["Twiml"]
 
 
+def test_twilio_telephony_start_recording_uses_recordings_endpoint():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(201, json={"sid": "RE123", "status": "in-progress"})
+
+    async def run():
+        async with _mock_client(handler) as client:
+            adapter = TwilioTelephonyAdapter(account_sid="AC123", auth_token="tok", client=client)
+            return await adapter.start_recording("CA123")
+
+    url = asyncio.run(run())
+    assert calls == ["https://api.twilio.com/2010-04-01/Accounts/AC123/Calls/CA123/Recordings.json"]
+    assert url.endswith("/Calls/CA123/Recordings/RE123")
+
+
 def test_twilio_telephony_missing_config_raises_provider_error():
     with pytest.raises(ProviderError, match="TWILIO_AUTH_TOKEN"):
         asyncio.run(TwilioTelephonyAdapter(account_sid="AC1").end_call("CA1"))

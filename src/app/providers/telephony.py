@@ -45,6 +45,9 @@ class TwilioPlaceholder(TelephonyProvider):
     async def transfer_to_human(self, call_sid: str, target_number: str, summary: str) -> None:
         return None
 
+    async def start_recording(self, call_sid: str) -> str:
+        return ""
+
 
 class TwilioTelephonyAdapter(TelephonyProvider):
     """Real Twilio Voice adapter (TwiML + Calls REST API).
@@ -94,23 +97,39 @@ class TwilioTelephonyAdapter(TelephonyProvider):
             f"/Calls/{quote(call_sid, safe='')}.json"
         )
 
-    async def _update_call(self, call_sid: str, data: dict[str, str]) -> dict:
+    def _recordings_url(self, call_sid: str) -> str:
+        return self._call_url(call_sid)[:-5] + "/Recordings.json"
+
+    async def _post(self, url: str, data: dict[str, str]) -> dict:
         if not self.auth_token:
             raise ProviderError("TWILIO_AUTH_TOKEN is not configured")
-        url = self._call_url(call_sid)
         auth = httpx.BasicAuth(self.account_sid, self.auth_token)
         try:
             async with client_scope(self._client, self.timeout_s) as client:
                 response = await client.post(url, data=data, auth=auth)
         except httpx.HTTPError as exc:
-            raise ProviderError(f"Twilio call update failed ({type(exc).__name__})") from None
+            raise ProviderError(f"Twilio request failed ({type(exc).__name__})") from None
         if response.status_code >= 400:
-            raise ProviderError(f"Twilio call update failed: HTTP {response.status_code}")
+            raise ProviderError(f"Twilio request failed: HTTP {response.status_code}")
         try:
             payload = response.json()
         except ValueError:
             return {}
         return payload if isinstance(payload, dict) else {}
+
+    async def _update_call(self, call_sid: str, data: dict[str, str]) -> dict:
+        return await self._post(self._call_url(call_sid), data)
+
+    async def start_recording(self, call_sid: str) -> str:
+        """Start a consented call recording via Twilio's Recordings REST API."""
+        payload = await self._post(self._recordings_url(call_sid), {})
+        sid = payload.get("sid") if isinstance(payload, dict) else None
+        if not isinstance(sid, str) or not sid:
+            raise ProviderError("Twilio Recordings response is missing sid")
+        return (
+            f"{self.base_url}/2010-04-01/Accounts/{quote(self.account_sid, safe='')}"
+            f"/Calls/{quote(call_sid, safe='')}/Recordings/{quote(sid, safe='')}"
+        )
 
     async def answer(self, call_sid: str, ws_url: str = "") -> dict:
         """Return TwiML instructing Twilio to stream call audio to `ws_url`."""
@@ -155,6 +174,9 @@ class ExotelPlaceholder(TelephonyProvider):
 
     async def transfer_to_human(self, call_sid: str, target_number: str, summary: str) -> None:
         return None
+
+    async def start_recording(self, call_sid: str) -> str:
+        return ""
 
 
 # Backwards-compatible alias for code importing the old placeholder class name.

@@ -137,6 +137,20 @@ class Settings:
         default_factory=lambda: _int_env("PORTAL_LINK_TTL_MINUTES", 15)
     )
 
+    # ---- Media Streams / VAD / streaming playback / recordings ----
+    media_encoding: str = field(default_factory=lambda: _env("MEDIA_ENCODING", "mulaw"))
+    vad_silence_ms: int = field(default_factory=lambda: _int_env("VAD_SILENCE_MS", 600))
+    vad_min_utterance_ms: int = field(default_factory=lambda: _int_env("VAD_MIN_UTTERANCE_MS", 250))
+    vad_max_utterance_ms: int = field(
+        default_factory=lambda: _int_env("VAD_MAX_UTTERANCE_MS", 15000)
+    )
+    vad_rms_threshold: int = field(default_factory=lambda: _int_env("VAD_RMS_THRESHOLD", 250))
+    tts_stream_chunk_ms: int = field(default_factory=lambda: _int_env("TTS_STREAM_CHUNK_MS", 100))
+    call_recording_enabled: bool = field(
+        default_factory=lambda: _bool_env("CALL_RECORDING_ENABLED", False)
+    )
+    exotel_base_url: str = field(default_factory=lambda: _env("EXOTEL_BASE_URL"))
+
     @property
     def portal_signing_secret(self) -> str:
         """Portal links reuse the configured JWT or webhook secret (never a hardcoded key)."""

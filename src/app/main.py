@@ -24,6 +24,14 @@ from .core.security import create_access_token, verify_hmac_signature
 from .providers.base import ProviderError
 from .providers.factory import get_asr, get_telephony, get_tts
 from .scheduler import reminder_scheduler_loop
+from .telephony.media import (
+    SAMPLE_RATE,
+    TwilioMediaStream,
+    UtteranceSegmenter,
+    VADConfig,
+    chunk_audio,
+    wav_to_mulaw,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -138,17 +146,24 @@ async def incoming_call(request: Request):
     }
 
 
-async def _single_chunk(data: bytes):
-    yield data
+async def _audio_chunks(data: bytes, chunk_bytes: int = 320):
+    """Yield 20 ms PCM16 frames to streaming-capable ASR adapters."""
+    for i in range(0, len(data), chunk_bytes):
+        chunk = data[i : i + chunk_bytes]
+        if chunk:
+            yield chunk
 
 
 @app.websocket("/ws/call/{call_id}")
 async def call_stream(websocket: WebSocket, call_id: str):
-    """Audio in -> ASR -> orchestrator (booking/state/LLM if needed) -> TTS.
+    """Audio in -> ASR -> orchestrator -> TTS (Twilio Media Streams or raw bytes).
 
-    Vendor-agnostic: swap ASR/TTS adapters via .env; the rest of the pipeline
-    (orchestrator, session store, HMAC webhook) requires no code changes.
-    When auth is enabled, pass the bearer token as `?token=<jwt>`.
+    Twilio sends JSON control/media frames with base64 G.711 ?-law; those are
+    decoded to PCM16 and segmented by energy-based VAD into utterances. Replies
+    are synthesized and streamed back as chunked ?-law media frames followed
+    by a mark. Raw binary frames (custom telephony adapters) keep the simpler
+    one-frame-per-turn JSON reply protocol.
+    When auth is enabled, pass the bearer token as ?token=<jwt>.
     """
     principal = authenticate_ws_token(websocket.query_params.get("token"))
     if principal is None:
@@ -171,64 +186,133 @@ async def call_stream(websocket: WebSocket, call_id: str):
     tenant = orchestrator.tenant
     from_number = call.from_number if call else ""
     lang = call.language if call else "hi"
-    try:
-        while True:
-            audio = await websocket.receive_bytes()
+    stream = TwilioMediaStream(settings.media_encoding)
+    segmenter = UtteranceSegmenter(
+        VADConfig(
+            silence_ms=settings.vad_silence_ms,
+            min_utterance_ms=settings.vad_min_utterance_ms,
+            max_utterance_ms=settings.vad_max_utterance_ms,
+            rms_threshold=settings.vad_rms_threshold,
+        )
+    )
+    stream_sid = ""
+    active_call_sid = call_id
 
-            # Utterance audio -> ASR transcript.
+    async def process_turn(transcript: str, pcm: bytes | None = None):
+        nonlocal lang
+        if pcm is not None:
             try:
-                transcript = await asr.transcribe_stream(_single_chunk(audio), lang)
+                transcript = await asr.transcribe_stream(_audio_chunks(pcm), lang)
             except ProviderError:
-                logger.exception("ASR failed for call %s", call_id)
+                logger.exception("ASR failed for call %s", active_call_sid)
                 await websocket.send_json(
                     {"reply": "", "lang": lang, "state": "FALLBACK", "error": "asr_failed"}
                 )
-                continue
+                return
+        if not transcript.strip():
+            return
 
-            result = await orchestrator.handle(call_id, transcript, from_number)
-            lang = result.lang
+        result = await orchestrator.handle(call_id, transcript, from_number)
+        lang = result.lang
 
-            # Keep the call record in sync with the conversation outcome.
-            if call is not None:
-                call.turns = (call.turns or 0) + 1
-                call.language = lang
-                if result.booking:
-                    call.outcome = "booked"
-                elif result.handoff:
-                    call.outcome = "handoff"
-                call.intent = call.intent or result.record.get("intent", "")
-                repo.add_call(call)
-
-            if result.handoff and tenant.fallback_number:
-                try:
-                    await telephony.transfer_to_human(call_id, tenant.fallback_number, result.reply)
-                except ProviderError:
-                    logger.warning("Telephony handoff failed for call %s", call_id)
-
-            # Synthesize the reply; a TTS failure must not drop the text reply.
-            audio_bytes = b""
-            if result.reply:
-                try:
-                    audio_bytes = await tts.synthesize(result.reply, lang)
-                except ProviderError:
-                    logger.warning("TTS failed for call %s", call_id)
-
-            await websocket.send_json(
-                {
-                    "reply": result.reply,
-                    "lang": lang,
-                    "state": result.state.value,
-                    "llm_called": result.llm_called,
-                    "tokens_used": result.tokens_used,
-                    "handoff": result.handoff,
-                    "booking": result.booking,
-                    "tts_chunks": len(audio_bytes),
-                }
-            )
-    except WebSocketDisconnect:
-        if call is not None and not call.outcome:
-            call.outcome = "completed"
+        # Keep the call record in sync with the conversation outcome.
+        if call is not None:
+            call.turns = (call.turns or 0) + 1
+            call.language = lang
+            if result.booking:
+                call.outcome = "booked"
+            elif result.handoff:
+                call.outcome = "handoff"
+            call.intent = call.intent or result.record.get("intent", "")
             repo.add_call(call)
+
+        if result.handoff and tenant.fallback_number:
+            try:
+                await telephony.transfer_to_human(
+                    active_call_sid, tenant.fallback_number, result.reply
+                )
+            except ProviderError:
+                logger.warning("Telephony handoff failed for call %s", active_call_sid)
+            if stream_sid:
+                await websocket.send_text(TwilioMediaStream.clear_message(stream_sid))
+
+        # Synthesize the reply; a TTS failure must not drop the text reply.
+        audio_bytes = b""
+        if result.reply:
+            try:
+                audio_bytes = await tts.synthesize(result.reply, lang)
+            except ProviderError:
+                logger.warning("TTS failed for call %s", active_call_sid)
+        if stream_sid and audio_bytes:
+            mulaw = wav_to_mulaw(audio_bytes, SAMPLE_RATE)
+            chunk_size = max(160, settings.tts_stream_chunk_ms * SAMPLE_RATE // 1000)
+            for chunk in chunk_audio(mulaw, chunk_size):
+                await websocket.send_text(TwilioMediaStream.media_message(chunk, stream_sid))
+            await websocket.send_text(TwilioMediaStream.mark_message(stream_sid, "tts_done"))
+
+        await websocket.send_json(
+            {
+                "reply": result.reply,
+                "lang": lang,
+                "state": result.state.value,
+                "llm_called": result.llm_called,
+                "tokens_used": result.tokens_used,
+                "handoff": result.handoff,
+                "booking": result.booking,
+                "tts_chunks": len(audio_bytes),
+            }
+        )
+
+    try:
+        while True:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect()
+            if message.get("bytes") is not None:
+                # Raw binary audio: one chunk per turn (custom telephony adapters).
+                await process_turn("", message["bytes"])
+                continue
+            raw_text = message.get("text")
+            if not raw_text:
+                continue
+            event = stream.parse(raw_text)
+            kind = event["event"]
+            if kind == "start":
+                stream_sid = event["stream_sid"]
+                active_call_sid = event["call_sid"] or active_call_sid
+                from_number = from_number or event.get("from_number", "")
+                if (
+                    settings.call_recording_enabled
+                    and call is not None
+                    and call.consent_at is not None
+                    and active_call_sid
+                ):
+                    try:
+                        url = await telephony.start_recording(active_call_sid)
+                        if url:
+                            call.recording_url = url
+                            repo.add_call(call)
+                    except ProviderError:
+                        logger.warning("Recording start failed for call %s", active_call_sid)
+            elif kind == "media" and event.get("track", "inbound") == "inbound":
+                for utterance in segmenter.feed(event.get("pcm", b"")):
+                    await process_turn("", utterance)
+            elif kind == "dtmf" and event.get("digit"):
+                await process_turn(event["digit"])
+            elif kind == "stop":
+                break
+    except WebSocketDisconnect:
+        pass
     except Exception:
         logger.exception("WebSocket call stream failed for %s", call_id)
         await websocket.close()
+    finally:
+        pending = segmenter.flush()
+        if pending and stream_sid:
+            with suppress(Exception):
+                await process_turn("", pending)
+        if call is not None and not call.outcome:
+            call.outcome = "completed"
+            repo.add_call(call)
+        with suppress(Exception):
+            await websocket.close()
