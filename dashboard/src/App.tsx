@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, getApiToken, setApiToken, type Appointment, type CallRecord, type HistoryEvent,
+import { api, getApiToken, setApiToken, tokenInfo, type Appointment, type CallRecord, type HistoryEvent,
          type Overview, type PatientHistory, type Tenant } from './api';
 import { t, type Lang } from './i18n';
 
@@ -66,10 +66,16 @@ export default function App() {
     void refresh();
   }
 
+  const info = tokenInfo(apiToken);
+  const role = info.role || (apiToken ? 'platform_admin' : 'dev');
+  const roleRank: Record<string, number> = { dev: 99, agent: 1, manager: 2, admin: 3, platform_admin: 4 };
+  const can = (min: 'agent'|'manager'|'admin') => (roleRank[role] ?? 0) >= roleRank[min];
   const nav: Array<[Panel, Parameters<typeof t>[1]]> = [
     ['overview', 'overview'], ['live', 'live'], ['appointments', 'appointments'],
-    ['patients', 'patients'], ['calls', 'calls'], ['handoffs', 'handoffs'],
-    ['analytics', 'analytics'], ['settings', 'settings'],
+    ...(can('manager') ? ([['patients', 'patients']] as Array<[Panel, Parameters<typeof t>[1]]>) : []),
+    ['calls', 'calls'], ['handoffs', 'handoffs'],
+    ...(can('manager') ? ([['analytics', 'analytics']] as Array<[Panel, Parameters<typeof t>[1]]>) : []),
+    ...(can('admin') ? ([['settings', 'settings']] as Array<[Panel, Parameters<typeof t>[1]]>) : []),
   ];
 
   const callTable = (rows: CallRecord[], showSummary = false) => (
@@ -125,7 +131,7 @@ export default function App() {
       <main className="main">
         <div className="topbar">
           <div><h1>{tr(nav.find(([id]) => id === panel)![1])}</h1>
-            <p>{(tenants.find(t => t.id === tenantId) || tenants[0])?.name || 'Clinic'} ? {tenantId} ? {loading ? tr('loading') : ''}</p></div>
+            <p>{(tenants.find(t => t.id === tenantId) || tenants[0])?.name || 'Clinic'} ? {tenantId} ? {loading ? tr('loading') : ''} ? role: {role}{info.tenant_id ?  () : ''}</p></div>
           <div className="controls">
             <label className="muted" style={{display:'flex',alignItems:'center',gap:8}}>
               <span>{tr('clinicName')}</span>

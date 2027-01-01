@@ -40,6 +40,23 @@ export function setApiToken(token: string): void {
   } catch { /* storage unavailable */ }
 }
 
+export interface TokenInfo { role?: string; tenant_id?: string; crossTenant: boolean; }
+
+export function tokenInfo(token: string): TokenInfo {
+  if (!token) return { crossTenant: true }; // local dev / no auth
+  const parts = token.split('.');
+  if (parts.length !== 3) return { role: 'platform_admin', crossTenant: true }; // ADMIN_API_TOKEN
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = JSON.parse(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '=')));
+    const role = typeof json.role === 'string' ? json.role : undefined;
+    const tenant_id = typeof json.tenant_id === 'string' ? json.tenant_id : undefined;
+    return { role, tenant_id, crossTenant: role === 'platform_admin' };
+  } catch {
+    return { crossTenant: true };
+  }
+}
+
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = getApiToken();
   return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
