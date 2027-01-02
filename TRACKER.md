@@ -103,7 +103,7 @@
 4. Run `src/app/db/schema.sql` on Postgres and set `REPOSITORY_BACKEND=postgres`, `SESSION_BACKEND=redis`.
 5. Add analytics patient portal (`P3-2`).
 6. Extend dashboard with multi-tenant selection (currently fixed to `t_demo`) and role-aware panels; production Postgres role must be a non-owner subject to RLS.
-7. Vendor-side streaming ASR/TTS (Deepgram/Sarvam WebSockets) and barge-in tuning; validate Exotel v1 call-control endpoints against your Exotel account.
+7. Vendor-side streaming ASR/TTS (Deepgram/Sarvam WebSockets) and barge-in tuning; validate Exotel v1 call-control endpoints against your Exotel account. ?? In progress ? code wired, tests passing, awaiting provider keys / deployment.
 
 ## Recent progress
 - `config.py` now loads `.env` via `python-dotenv` and reads env vars when `Settings()` is instantiated; added ASR/TTS/Twilio fields

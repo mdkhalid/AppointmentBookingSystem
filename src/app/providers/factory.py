@@ -6,8 +6,7 @@ when you are ready to go live; the rest of the app never changes.
 
 from ..config import Settings
 from ..config import settings as default_settings
-from .asr import DeepgramASRPlaceholder, SarvamAIASRAdapter, DeepgramStreamingASRAdapter
-
+from .asr import DeepgramASRPlaceholder, DeepgramStreamingASRAdapter, SarvamAIASRAdapter, SarvamStreamingASRAdapter
 from .base import ASRProvider, LLMProvider, MessagingProvider, TelephonyProvider, TTSProvider
 from .llm import GenericLLMPlaceholder, OpenAILLMAdapter
 from .messaging import MessagingPlaceholder, TwilioMessagingAdapter
@@ -40,12 +39,14 @@ ASR_REGISTRY: dict[str, type] = {
     "placeholder_deepgram": DeepgramASRPlaceholder,
     "sarvam_ai": SarvamAIASRAdapter,
     "deepgram_streaming": DeepgramStreamingASRAdapter,
+    "sarvam_streaming_asr": SarvamStreamingASRAdapter,
     # "google": ..., "exotel": ..., "azure": ..., "your_provider": ...
 }
 TTS_REGISTRY: dict[str, type] = {
     "placeholder_sarvam": SarvamTTSPlaceholder,
     "sarvam_ai": SarvamaiTTSAdapter,
     "sarvam_streaming": SarvamStreamingTTSAdapter,
+    "sarvam_streaming_asr": SarvamStreamingASRAdapter,
     # "elevenlabs": ..., "google": ..., "azure": ..., "your_provider": ...
 }
 MESSAGING_REGISTRY: dict[str, type] = {
@@ -119,6 +120,15 @@ def get_asr(cfg: Settings | None = None) -> ASRProvider:
     else:
         api_key = cfg.asr_api_key or cfg.deepgram_api_key
     if cfg.asr_provider == "deepgram_streaming":
+        return _build(
+            ASR_REGISTRY,
+            cfg.asr_provider,
+            "ASR",
+            api_key=api_key,
+            model=cfg.asr_model,
+            base_url=cfg.asr_ws_base_url or cfg.asr_base_url,
+        )
+    if cfg.asr_provider == "sarvam_streaming_asr":
         return _build(
             ASR_REGISTRY,
             cfg.asr_provider,

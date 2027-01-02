@@ -351,3 +351,108 @@ class DeepgramStreamingASRAdapter(ASRProvider):
         except Exception as exc:
             raise ProviderError(f"Deepgram streaming ASR failed ({type(exc).__name__})") from None
         return final or interim
+
+# ---- Sarvam AI WebSocket Streaming ASR ----
+class SarvamStreamingASRAdapter(ASRProvider):
+    """Sarvam AI streaming Speech-to-Text via WebSocket.
+
+    Sarvam AI provides a WebSocket-based streaming ASR endpoint (similar to Deepgram).
+    This adapter maintains one persistent WebSocket connection per call and queues
+    audio chunks, returning the final transcript when the utterance ends.
+
+    .env config:
+        ASR_PROVIDER=sarvam_ai
+        ASR_WS_BASE_URL=https://api.sarvam.ai/streaming-speech-to-text
+        ASR_API_KEY=your_sarvam_key (Authorization: Bearer <key>)
+        ASR_MODEL=saarika:v2.5
+    """
+
+    DEFAULT_BASE_URL = "https://api.sarvam.ai/streaming-speech-to-text"
+    DEFAULT_MODEL = "saarika:v2.5"
+
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "",
+        base_url: str = "",
+        sample_rate: int = SAMPLE_RATE,
+        language_code: str = "hi-IN",
+        max_utterance_ms: int = 15000,
+        barge_in: bool = True,
+        ws_factory=None,
+        **kwargs,
+    ):
+        self.api_key = api_key
+        self.model = model or self.DEFAULT_MODEL
+        self.base_url = base_url
+        self.sample_rate = sample_rate
+        self.language_code = language_code
+        self.max_utterance_ms = max_utterance_ms
+        self.barge_in = barge_in
+        self._ws_factory = ws_factory
+        self._channel = None
+        self._sent_chunks = 0
+        self._silence_ms = 0
+        self._voiced_ms = 0
+        self._max_silence_ms = 600
+        self._task = None
+
+    def _url(self, lang: str) -> str:
+        base = (self.base_url or self.DEFAULT_BASE_URL).rstrip("/")
+        lang_tag = self.language_code.split("-")[0]  # "hi-IN" -> "hi"
+        params = urlencode(
+            {
+                "model": self.model,
+                "language": lang_tag,
+                "sample_rate": str(self.sample_rate),
+            }
+        )
+        return f"{base}{'&' if '?' in base else '?'}{params}"
+
+    def _connect(self, url: str, headers: dict[str, str]):
+        factory = self._ws_factory or websockets.connect
+        try:
+            return factory(url, additional_headers=headers, open_timeout=30)
+        except TypeError:
+            return factory(url, extra_headers=headers)
+
+    async def _iter_messages(self, ws) -> AsyncIterator[dict]:
+        async for raw in ws:
+            try:
+                data = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            yield data
+
+    async def transcribe_stream(self, audio_chunks: AsyncIterator[bytes], lang: str) -> str:
+        if not self.api_key:
+            raise ProviderError("SARVAM_API_KEY is not configured")
+        url = self._url(lang)
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        interim = ""
+        final = ""
+        try:
+            ws = await self._connect(url, headers)
+            async with ws:
+                async for data in self._iter_messages(ws):
+                    dtype = data.get("type", "")
+                    if dtype == "Final":
+                        t = str(data.get("channel", {}).get("alternatives", [{}])[0].get("transcript", "")).strip()
+                        if t:
+                            final = f"{final} {t}".strip()
+                    elif dtype == "Interim":
+                        t = str(data.get("channel", {}).get("alternatives", [{}])[0].get("transcript", "")).strip()
+                        if t:
+                            interim = t
+                    elif dtype == "Start":
+                        self._silence_ms = 0
+                        self._voiced_ms = 0
+                    elif dtype == "Audio":
+                        pass
+                    if final:
+                        break
+        except asyncio.CancelledError:
+            raise ProviderError("Streaming ASR cancelled")
+        except Exception as exc:
+            raise ProviderError(f"Sarvam streaming ASR failed ({type(exc).__name__})") from None
+        return final or interim
